@@ -4,7 +4,7 @@ var SB_URL = 'https://hyxqxmdmwcqbaojjwldd.supabase.co', SB_KEY = 'sb_publishabl
 var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
 var KIND_IN = { photoshoot: 'Photoshoot', sales_call: 'Sales call', site_visit: 'Site visit' }, KIND_OUT = { 'Photoshoot': 'photoshoot', 'Sales call': 'sales_call', 'Site visit': 'site_visit' };
 var CSTATE = { building: 'Building', active: 'Active', paused: 'Paused' };
-var FOOTER = ['Local Lift Web', '(985) 400-7595 · localliftweb@gmail.com', 'localliftwebmarketing.com · Instagram @localliftweb', '586 Jessica Way, Covington, LA 70435', '', 'Marketing email from Local Lift Web. If you don’t want to hear from us again, just reply stop and you won’t hear from us again.'];
+var FOOTER = ['Local Lift Web', '(985) 400 7595 · localliftweb@gmail.com', 'localliftwebmarketing.com · Instagram @localliftweb', '586 Jessica Way, Covington, LA 70435', '', 'Marketing email from Local Lift Web. If you don’t want to hear from us again, just reply stop and you won’t hear from us again.'];
 var LIGHT = 'id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
 
 var D = {
@@ -191,11 +191,12 @@ async function fn(name, body){
   return j;
 }
 function gmailCompose(b){
-  var to = b.email ? b.email.addr : '', biz = b.name, me = first(ME.name);
-  var body = 'Hi ' + biz + ' team,\n\n' +
-    'I’m ' + me + ' with Local Lift Web here on the Northshore, and ' + (b.ws === 'none' ? 'I noticed ' + biz + ' doesn’t have a website yet.' : 'I had a few ideas to help your website bring in more customers.') + '\n' +
-    'I’d like to make you a free homepage mockup with no cost or obligation, want me to send one over?\n\n' + ME.name + '\n' + FOOTER.join('\n');
-  return 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent('Quick idea for ' + biz) + '&body=' + encodeURIComponent(body);
+  var to = b.email ? b.email.addr : '', site = String(b.site || '');
+  var words = b.ws === 'none' || !site ? 'Saw you don\'t have a website yet so I went ahead and built you one.\nIf you wanna check it out just hit me back.'
+    : /facebook\.com/i.test(site) ? 'Saw you\'re only on Facebook right now so I built you a real website.\nIf you wanna check it out hit me back up.'
+    : 'Saw you could use some work on your website, so I built you a new one.\nIf you wanna check it out hit me back up.';
+  var body = 'Hey,\n\n' + words + '\n\n' + ME.name + '\n' + FOOTER.join('\n').replace(/(\d{3}) ?-(\d{4})/g, '$1 $2');
+  return 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent(b.ws === 'none' || !site ? 'made you a website' : 'built you a new site') + '&body=' + encodeURIComponent(body);
 }
 
 /* ---------- sign in, setup, start ---------- */
@@ -1202,6 +1203,8 @@ IC.dots = '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><cir
 IC.back = '<path d="M15 5l-7 7 7 7"/>';
 IC.chev = '<path d="m9 6 6 6-6 6"/>';
 IC.reply = '<path d="M10 8 4 13l6 5"/><path d="M4 13h10a6 6 0 0 1 6 6"/>';
+IC.eyeoff = '<path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-2.7 3.4M6.6 6.6C4 8.3 2.5 12 2.5 12s3.5 6 9.5 6c1.6 0 3-.4 4.3-1"/><path d="M9.9 10a3 3 0 0 0 4.1 4.1"/>';
+IC.photo = '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10.5" r="1.8"/><path d="m21 16-5-5-9 8"/>';
 IC.flag = '<path d="M5 21V4h11l-2 4 2 4H5"/>';
 
 var ILL = {
@@ -1225,6 +1228,13 @@ var ILL = {
     '<path d="M48 6v8M48 82v8M6 48h8M82 48h8M18 18l6 6M72 72l6 6M18 78l6-6M72 24l6-6" stroke="#FF8A3D" stroke-width="2.4" stroke-linecap="round" class="burst"/></svg>',
   search: '<svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="38" cy="38" r="22" fill="rgba(255,102,0,.12)" stroke="#FF6600" stroke-width="3"/><path d="m55 55 18 18" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/><path d="M30 34h16M30 42h10" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity=".6"/></svg>'
 };
+function avHtml(big){ return realOwner() ? '<span class="uav logoav' + (big ? ' big' : '') + '"><img src="icons/icon-192.png" alt=""></span>' : '<span class="uav' + (big ? ' big' : '') + '">' + esc(initials(ME.name)) + '</span>'; }
+/* website at a glance: a little browser window with a badge */
+function wsIcon(b, cls){
+  var lab = b.ws === 'none' ? 'No website' : b.ws === 'has' ? 'Has a website' : 'Website not checked yet';
+  return '<span class="wsi ws-' + b.ws + (cls ? ' ' + cls : '') + '" role="img" aria-label="' + lab + '" title="' + lab + '"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9.5h18"/><circle cx="6" cy="7.2" r=".6" fill="currentColor" stroke="none"/><circle cx="8.2" cy="7.2" r=".6" fill="currentColor" stroke="none"/></svg><i>' +
+    (b.ws === 'none' ? '<svg viewBox="0 0 12 12"><path d="m3.5 3.5 5 5m0-5-5 5"/></svg>' : b.ws === 'has' ? '<svg viewBox="0 0 12 12"><path d="m3 6.2 2 2 4-4.4"/></svg>' : '<b>?</b>') + '</i></span>';
+}
 function emptyBox(ill, title, sub, btn){ return '<div class="uempty">' + ill + '<b>' + title + '</b>' + (sub ? '<p>' + sub + '</p>' : '') + (btn || '') + '</div>'; }
 
 /* ---------- navigation ---------- */
@@ -1244,6 +1254,7 @@ function markNav(){
     var on = b.getAttribute('data-v') === tv; b.classList.toggle('on', on);
     if (on) { b.setAttribute('aria-current', 'page'); if (getComputedStyle(b).display !== 'none') onBtn = b; } else b.removeAttribute('aria-current');
   });
+  var mb = $('meBtn'); if (mb && realOwner() && !mb.querySelector('img')) { mb.innerHTML = '<img src="icons/icon-192.png" alt="">'; mb.classList.add('logoav'); }
   var ind = $('ind'); if (!ind) return;
   ind.style.opacity = desk && onBtn ? 1 : 0;
   if (desk && onBtn) ind.style.transform = 'translateY(' + onBtn.offsetTop + 'px)';
@@ -1307,7 +1318,7 @@ function task(icn, title, sub, btns, extra){ return '<div class="task">' + '<spa
 function myFollowups(){ return D.biz.filter(function(b){ return b.status === 'followup' && (ROLE === 'staff' ? mineToo(b) : isOwner() ? (mineToo(b) || (!b.touchedBy && !b.assignee)) : true); }).sort(function(a, b){ return (a.sentAt || 0) - (b.sentAt || 0); }); }
 VIEWS.home = function(){
   var d = new Date(), work = ROLE !== 'viewer' && ROLE !== 'guest';
-  var h = '<div class="uhead"><div class="udate"><i></i>' + d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }) + '</div><button class="uav" type="button" data-go="me" aria-label="Me and settings">' + esc(initials(ME.name)) + '</button></div>';
+  var h = '<div class="uhead"><div class="udate"><i></i>' + d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }) + '</div><button class="uavbtn" type="button" data-go="me" aria-label="Me and settings">' + avHtml() + '</button></div>';
   h += '<h1 class="display uh1">' + hello() + ', ' + esc(first(ME.name)) + '</h1>';
   h += '<div class="sunrise">' + ILL.sun + '</div>';
   var T = [];
@@ -1382,9 +1393,10 @@ function lrow(b){
     : '<em' + (b.replied ? ' class="hot"' : '') + '>' + esc(b.flag ? 'Flagged' : b.pipe === 'skipped' ? 'Ignored' : nextStep(b)) + '</em> · ';
   var sub = esc([b.cat, b.town, b.dist != null ? b.dist.toFixed(1) + ' mi' : ''].filter(Boolean).join(' · '));
   if (LV.tab !== 'new' && b.sentAt) sub = esc([b.town, 'contacted ' + ago(b.sentAt)].filter(Boolean).join(' · '));
-  var sw = canClassify(b) && LV.tab !== 'followup' && b.status !== 'client';
-  return '<div class="lrow" data-id="' + b.id + '"' + (sw ? ' data-sw="1"' : '') + '>' + (sw ? '<div class="lunder" aria-hidden="true">' + ic('check', 2.4) + 'Reached</div>' : '') +
-    '<div class="lfront" data-act="biz" data-id="' + b.id + '" role="button" tabindex="0"><span class="lws ws-' + b.ws + '">' + ic(b.ws === 'none' ? 'noglobe' : b.ws === 'has' ? 'globe' : 'q', 2) + '</span>' +
+  var sl = canQueue(b), sr = canClassify(b) && b.pipe !== 'skipped' && b.status !== 'client';
+  return '<div class="lrow" data-id="' + b.id + '"' + (sl ? ' data-sl="1"' : '') + (sr ? ' data-sr="1"' : '') + '>' +
+    (sl ? '<div class="lunder ul" aria-hidden="true">Approve' + ic('send', 2.2) + '</div>' : '') + (sr ? '<div class="lunder ur" aria-hidden="true">' + ic('eyeoff', 2.2) + 'Ignore</div>' : '') +
+    '<div class="lfront" data-act="biz" data-id="' + b.id + '" role="button" tabindex="0">' + wsIcon(b) +
     '<span class="t"><b>' + esc(b.name) + '</b><small>' + tag + sub + '</small></span>' +
     (b.phone && ROLE !== 'viewer' ? '<a class="lcall" href="' + esc(telOf(b)) + '" data-act="call" aria-label="Call ' + esc(b.name) + '">' + ic('phone', 2) + '</a>' : '') + '</div></div>';
 }
@@ -1404,7 +1416,7 @@ VIEWS.leads = function(){
     return '<button type="button" role="tab" aria-selected="' + (LV.tab === t[0]) + '" class="' + (LV.tab === t[0] ? 'on' : '') + '" data-act="ltab" data-t="' + t[0] + '">' + t[1] + ' <span>' + fmtN(leadFilter(S[t[0]], t[0]).length) + '</span></button>'; }).join('') + '</div>';
   var chip = LV.tab === 'new' && LV.ws !== 'all' ? FWS.filter(function(w){ return w[0] === LV.ws; })[0][1] : LV.tab === 'working' && LV.f !== 'all' ? (LFX.filter(function(x){ return x[0] === LV.f; })[0] || ['', ''])[1] : '';
   if (chip) h += '<div class="chips"><button class="chip on" data-act="lclear" type="button">' + esc(chip) + ' ✕</button></div>';
-  if (LV.tab !== 'followup' && list.length && ROLE !== 'viewer' && 'ontouchstart' in window) h += '<p class="uhint">Swipe a lead left once you’ve reached them.</p>';
+  if (LV.tab === 'new' && list.length && can('outreach') && 'ontouchstart' in window) h += '<p class="uhint">Swipe left to approve for email. Swipe right to ignore.</p>';
   h += '<div class="llist" id="llist">' + leadsListHtml(list) + '</div>';
   return h;
 };
@@ -1430,26 +1442,32 @@ ACT.lfilter = function(){
 };
 ACT.lfset = function(a){ var k = a.getAttribute('data-k'), v = a.getAttribute('data-v'); LV[k] = v; LV.tab = k === 'ws' ? 'new' : 'working'; LV.n = 40; each(a.parentNode.querySelectorAll('.chip'), function(c){ c.classList.toggle('on', c === a); }); rerender(); };
 
-/* swipe a row left to mark the lead contacted (moves it to follow-ups) */
+/* swipe a row: left approves it for email (queues it), right ignores it. Both can be undone. */
+function canQueue(b){ return can('outreach') && !b.status && b.pipe !== 'skipped' && !b.flag && b.lead === 'local'; }
 function wireSwipe(list){
   if (!list) return;
   var S = null;
-  list.addEventListener('touchstart', function(e){ var r = e.target.closest('.lrow[data-sw]'); if (!r || e.target.closest('.lcall')) return; var t = e.touches[0]; S = { r: r, f: r.querySelector('.lfront'), x: t.clientX, y: t.clientY, dx: 0, on: false }; }, { passive: true });
+  list.addEventListener('touchstart', function(e){ var r = e.target.closest('.lrow'); if (!r || e.target.closest('.lcall') || (!r.hasAttribute('data-sl') && !r.hasAttribute('data-sr'))) return; var t = e.touches[0]; S = { r: r, f: r.querySelector('.lfront'), x: t.clientX, y: t.clientY, dx: 0, on: false }; }, { passive: true });
   list.addEventListener('touchmove', function(e){ if (!S) return; var t = e.touches[0], dx = t.clientX - S.x, dy = t.clientY - S.y;
-    if (!S.on) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { S = null; return; } if (dx < -10 && Math.abs(dx) > Math.abs(dy)) { S.on = true; S.r.classList.add('drag'); } else return; }
-    S.dx = Math.max(-140, Math.min(0, dx)); S.f.style.transform = 'translateX(' + S.dx + 'px)'; S.r.classList.toggle('arm', S.dx < -90); if (e.cancelable) e.preventDefault(); }, { passive: false });
+    if (!S.on) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { S = null; return; } if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { S.on = true; S.r.classList.add('drag'); } else return; }
+    var lo = S.r.hasAttribute('data-sl') ? -150 : 0, hi = S.r.hasAttribute('data-sr') ? 150 : 0;
+    S.dx = Math.max(lo, Math.min(hi, dx)); S.f.style.transform = 'translateX(' + S.dx + 'px)';
+    S.r.classList.toggle('goL', S.dx < 0); S.r.classList.toggle('goR', S.dx > 0); S.r.classList.toggle('arm', Math.abs(S.dx) > 90);
+    if (e.cancelable) e.preventDefault(); }, { passive: false });
   list.addEventListener('touchend', function(){ if (!S) return; var s = S; S = null; if (!s.on) return;
     s.r.classList.remove('drag'); s.r.setAttribute('data-noclick', '1'); setTimeout(function(){ s.r.removeAttribute('data-noclick'); }, 400);
-    if (s.dx < -90) swipeDone(s.r); else { s.f.style.transform = ''; s.r.classList.remove('arm'); } });
+    if (s.dx < -90) swipeDone(s.r, 'approve'); else if (s.dx > 90) swipeDone(s.r, 'ignore'); else { s.f.style.transform = ''; s.r.classList.remove('arm', 'goL', 'goR'); } });
 }
 document.addEventListener('click', function(e){ if (e.target.closest('.lrow[data-noclick]')) { e.stopPropagation(); e.preventDefault(); } }, true);
-async function swipeDone(r){
-  var b = B(r.getAttribute('data-id'));
-  r.classList.add('gone');
-  var undo = await markContacted(b, true);
-  if (!undo) { r.classList.remove('gone', 'arm'); r.querySelector('.lfront').style.transform = ''; return; }
-  setTimeout(function(){ refreshLeads(); refreshSegCounts(); buildNav(); }, 260);
-  undoToast(b.name + ' moved to follow-ups', function(){ undo().then(function(){ refreshLeads(); refreshSegCounts(); }); });
+async function swipeDone(r, what){
+  var b = B(r.getAttribute('data-id')), prev = { pipeline: b.pipe || 'new' };
+  r.classList.add(what === 'approve' ? 'goneL' : 'goneR');
+  var ok = await saveBiz(b, { pipeline: what === 'approve' ? 'queued' : 'skipped' });
+  if (!ok) { r.classList.remove('goneL', 'goneR', 'arm', 'goL', 'goR'); r.querySelector('.lfront').style.transform = ''; return; }
+  var undone = false;
+  setTimeout(function(){ if (!undone) pushFeed({ kind: what === 'approve' ? 'email' : 'call', text: what === 'approve' ? 'added to outreach' : 'ignored', biz: b.id }); }, 6500);
+  setTimeout(function(){ refreshLeads(); refreshSegCounts(); buildNav(); }, 280);
+  undoToast(what === 'approve' ? b.name + ' approved for email' : b.name + ' ignored', function(){ undone = true; saveBiz(b, prev, 'Undone').then(function(){ refreshLeads(); refreshSegCounts(); }); });
 }
 function refreshSegCounts(){ if (view !== 'leads') return; var S = leadSets(); each(document.querySelectorAll('.useg button'), function(x){ var s = x.querySelector('span'); if (s) s.textContent = fmtN(leadFilter(S[x.getAttribute('data-t')], x.getAttribute('data-t')).length); }); }
 
@@ -1460,8 +1478,9 @@ function bizHtml(b){
   var d = b.dist != null ? b.dist : distOf(b), work = ROLE !== 'viewer' && ROLE !== 'guest';
   var h = '<div class="ltop"><button class="ibtn" data-act="close" aria-label="Close" type="button">' + ic('back', 2.2) + '</button>' +
     (work ? '<button class="ibtn" data-act="umore" data-id="' + b.id + '" aria-label="More actions" type="button">' + ic('dots', 2.6) + '</button>' : '') + '</div>';
+  h += '<div class="lphotos" id="lph">' + phHtml(b) + '</div>';
   h += '<div class="lhead"><small>' + esc(b.cat) + (d != null ? ' · ' + d.toFixed(1) + ' mi away' : '') + '</small><h2 id="bizName">' + esc(b.name) + '</h2>' +
-    (b.address ? '<p>' + esc(b.address) + '</p>' : '') + '<div class="ltags">' + '<span class="tag ' + (b.ws === 'none' ? 'fl' : '') + '">' + (b.ws === 'none' ? 'No website found' : wsShort(b)) + '</span>' + statusTag(b) + '</div></div>';
+    (b.address ? '<p>' + esc(b.address) + '</p>' : '') + '<div id="lstars">' + starsHtml(b) + '</div><div class="ltags">' + '<span class="tag wstag ' + (b.ws === 'none' ? 'fl' : '') + '">' + wsIcon(b, 'sm') + (b.ws === 'none' ? 'No website' : wsShort(b)) + '</span>' + statusTag(b) + '</div></div>';
   if (b.lead && b.lead !== 'local') h += '<div class="lockmsg">' + ic('lock') + '<span><b>' + (b.lead === 'chain' ? 'Chain or franchise.' : 'Not a business we pitch.') + '</b> ' + esc(b.leadNote || '') + '</span></div>';
   var tile = function(on, cls, inner, attrs){ return on ? '<' + (attrs.indexOf('href=') >= 0 ? 'a' : 'button type="button"') + ' class="atile ' + cls + '" ' + attrs + '>' + inner + '</' + (attrs.indexOf('href=') >= 0 ? 'a' : 'button') + '>' : '<span class="atile off" aria-disabled="true">' + inner + '</span>'; };
   h += '<div class="agrid">' +
@@ -1471,6 +1490,7 @@ function bizHtml(b){
     tile(true, '', ic('go', 1.9) + 'Go', 'href="' + esc(dirOf(b)) + '" target="_blank" rel="noopener"') + '</div>';
   var wt = b.ws === 'none' ? 'No website anywhere' : b.ws === 'has' ? (b.q ? 'Website scores ' + b.q.score + ' of 100' : 'Has a website') : b.ws === 'check' ? 'Website needs a check' : 'Not checked yet';
   var ws2 = b.ws === 'none' ? 'Not on Google, Facebook or Bing.' : b.ws === 'has' && b.site ? '<a href="https://' + esc(b.site) + '" target="_blank" rel="noopener">' + esc(b.site) + '</a>' : b.ws === 'check' ? 'Some checks disagree. Open it before you pitch.' : 'The checker hasn’t reached it yet.';
+  h += '<div class="ucard lmap" id="lmap">' + mapCard(b) + '</div>';
   h += '<div class="ucard wsc">' + ILL.site(b.ws) + '<div class="grow"><b>' + wt + '</b><small>' + ws2 + (b.checkedAt && b.ws !== 'wait' ? ' Checked ' + esc(ago(b.checkedAt)) + '.' : '') + '</small>' +
     '<details' + (LD.open ? ' open' : '') + ' id="evBox"><summary>How we know</summary><div class="ev" id="evList">' + evRows(b) + '</div><button class="btn sm ghost" data-act="recheck" data-id="' + b.id + '" type="button" style="margin-top:.7rem">Re-check now</button></details></div></div>';
   if (b.ws === 'has' && b.q) { var q = b.q;
@@ -1522,6 +1542,54 @@ ACT.umact = function(a, e){ var k = a.getAttribute('data-a'); closeSheet('sheet'
   if (k === 'uignore') { CL = { id: a.getAttribute('data-id'), pick: 'ignore', move: true }; openSheet(classifyHtml(), 'sheet'); return; }
   if (k === 'classify') { var b = B(a.getAttribute('data-id')); CL = { id: b.id, pick: realOwner() ? (b.flag ? 'keep' : 'delete') : b.flag ? 'unflag' : 'flag', move: true }; openSheet(classifyHtml(), 'sheet'); return; }
   setTimeout(function(){ if (ACT[k]) ACT[k](a, e); }, 10); };
+
+/* ---------- Google photos, stars and map (free caps enforced by the places function) ---------- */
+var PH = {}, MAPS = { nokey: false, warned: false };
+function phGet(id){ var x = PH[id]; if (x) return x; try { var c = JSON.parse(localStorage.getItem('llw_ph_' + id) || 'null'); if (c && Date.now() - c.t < 6 * 864e5) return (PH[id] = c.d); } catch (e) { } return null; }
+function phSet(id, d){ PH[id] = d; try { localStorage.setItem('llw_ph_' + id, JSON.stringify({ t: Date.now(), d: d })); } catch (e) { } }
+function mapsLink(b){ var d = phGet(b.id); return d && d.maps ? d.maps : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([b.name, b.address, b.town, 'LA'].filter(Boolean).join(' ')); }
+function mapFrame(b){ return '<a class="mapf" href="' + esc(mapsLink(b)) + '" target="_blank" rel="noopener" aria-label="Open ' + esc(b.name) + ' in Google Maps"><iframe tabindex="-1" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Map of ' + esc(b.name) + '" src="https://maps.google.com/maps?q=' + encodeURIComponent([b.name, b.address, b.town, 'LA'].filter(Boolean).join(', ')) + '&z=16&output=embed" onload="this.style.opacity=1"></iframe></a>'; }
+function phHtml(b){
+  var d = phGet(b.id);
+  if (d === 'loading' || (!d && !MAPS.nokey)) { setTimeout(function(){ loadPlaces(b); }, 0); return '<div class="phskel" aria-label="Loading photos"><i></i></div>'; }
+  if (d && d.photos && d.photos.length) return '<div class="phs" role="list" aria-label="Photos from Google">' + d.photos.map(function(p, i){
+    return '<figure role="listitem"><img src="' + esc(p.uri) + '" alt="' + esc(b.name) + ' photo ' + (i + 1) + '" loading="' + (i ? 'lazy' : 'eager') + '" onerror="phBroken(\'' + b.id + '\')">' + (p.by ? '<figcaption>' + (p.byUri ? '<a href="' + esc(p.byUri) + '" target="_blank" rel="noopener">' + esc(p.by) + '</a>' : esc(p.by)) + '</figcaption>' : '') + '</figure>'; }).join('') + '</div>' +
+    (d.photos.length > 1 ? '<div class="phdots">' + d.photos.map(function(){ return '<i></i>'; }).join('') + '</div>' : '');
+  return mapFrame(b) + (MAPS.nokey && realOwner() ? '<button class="phkey" type="button" data-act="mapskey">' + ic('photo', 2) + 'Turn on Google photos</button>' : '');
+}
+window.phBroken = function(id){ delete PH[id]; try { localStorage.removeItem('llw_ph_' + id); } catch (e) { } };
+function stars(v){ var h = ''; for (var i = 1; i <= 5; i++) { var f = v >= i ? 1 : v >= i - .5 ? .5 : 0; h += '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="sg' + i + '"><stop offset="' + (f * 100) + '%" stop-color="#FF8A3D"/><stop offset="' + (f * 100) + '%" stop-color="rgba(255,255,255,.22)"/></linearGradient></defs><path fill="url(#sg' + i + ')" d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.8 6.6 19.6l1.1-6L3.2 9.4l6.1-.8z"/></svg>'; } return h; }
+function starsHtml(b){ var d = phGet(b.id); if (!d || typeof d !== 'object' || d.rating == null) return '';
+  return '<a class="lstars" href="' + esc(mapsLink(b)) + '" target="_blank" rel="noopener" aria-label="' + d.rating + ' stars from ' + d.count + ' Google reviews"><span class="st">' + stars(d.rating) + '</span><b>' + Number(d.rating).toFixed(1) + '</b><span>' + fmtN(d.count) + ' Google review' + (d.count === 1 ? '' : 's') + '</span></a>'; }
+function mapCard(b){ var d = phGet(b.id), hasPh = d && typeof d === 'object' && d.photos && d.photos.length;
+  return (hasPh ? mapFrame(b) : '') + '<div class="row" style="flex-wrap:nowrap;gap:10px;margin-top:' + (hasPh ? '12px' : '0') + '"><span class="mi">' + ic('map', 1.9) + '</span><div class="grow"><b>Google Maps</b><small>' + esc((b.address && b.town && b.address.indexOf(b.town) < 0 ? b.address + ', ' + b.town : b.address || b.town) || 'See the listing') + '</small></div>' +
+    '<a class="btn sm ghost" href="' + esc(mapsLink(b)) + '" target="_blank" rel="noopener">Open</a></div>'; }
+async function loadPlaces(b, force){
+  var c = phGet(b.id); if (!force && (c === 'loading' || (c && typeof c === 'object'))) return;
+  PH[b.id] = 'loading';
+  var d; try { d = await fn('places', { id: b.id }); } catch (e) { d = { ok: false, reason: 'error' }; }
+  if (d.reason === 'no_key') { MAPS.nokey = true; delete PH[b.id]; }
+  else if (d.ok) phSet(b.id, d);
+  else { PH[b.id] = { ok: false, photos: [] }; if (d.reason === 'google' && realOwner() && !MAPS.warned) { MAPS.warned = true; toast('Google photos: ' + (d.detail || 'key problem')); } }
+  if (LD.id === b.id && $('bizSheet').classList.contains('on')) { var x = $('lph'), y = $('lstars'), z = $('lmap'); if (x) x.innerHTML = phHtml(b); if (y) y.innerHTML = starsHtml(b); if (z) z.innerHTML = mapCard(b); wireDots(); }
+}
+function wireDots(){ var s = document.querySelector('#lph .phs'), dots = document.querySelectorAll('#lph .phdots i'); if (!s || !dots.length) return; var on = function(){ var i = Math.round(s.scrollLeft / Math.max(1, s.clientWidth)); each(dots, function(d, k){ d.classList.toggle('on', k === i); }); }; s.addEventListener('scroll', on, { passive: true }); on(); }
+document.addEventListener('transitionend', function(e){ if (e.target && e.target.id === 'bizPanel') wireDots(); });
+ACT.mapskey = async function(){
+  var st = null; try { var r = await sb.rpc('maps_status'); st = r.error ? null : r.data; } catch (e) { }
+  var h = '<h2>Google photos and stars</h2>';
+  if (!st) { openSheet(h + '<p class="muted">This needs one more update on our side. Try again in a bit.</p><button class="btn ghost block" data-act="close" type="button" style="margin-top:1rem">Close</button>', 'sheet'); return; }
+  h += st.set ? '<div class="ucard"><b>Connected</b><small>This month: ' + st.details + ' of 950 lead lookups, ' + st.photos + ' of 950 photos. It stops at 950 so Google never charges.</small></div>'
+    : '<p class="muted" style="margin:.4rem 0 1rem">Leads get real Google photos and star ratings. Google’s free allowance covers about 300 leads a month, and the app stops before it would ever charge.</p>' +
+      '<ol class="usteps"><li>Open <a href="https://console.cloud.google.com/google/maps-apis/start" target="_blank" rel="noopener">Google Maps Platform</a> signed in as localliftweb@gmail.com.</li><li>Make a project and add a billing card when asked.</li><li>Turn on <b>Places API (New)</b>.</li><li>Under Keys and credentials, create an API key and limit it to Places API (New).</li><li>Copy the key (it starts with AIza) and paste it below.</li></ol>';
+  h += '<label class="field" style="margin-top:1rem"><span>' + (st.set ? 'Replace the key' : 'Google Maps key') + '</span><input class="txt" id="mapsKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>' +
+    '<button class="btn flame block" data-act="mapssave" type="button" style="margin-top:.8rem">Save key</button>' + (st.set ? '<button class="btn ghost block" data-act="mapsoff" type="button" style="margin-top:.6rem">Turn off</button>' : '');
+  openSheet(h, 'sheet');
+};
+ACT.mapssave = async function(a){ var k = ($('mapsKey') || {}).value || ''; if (!k.trim()) { toast('Paste the key first'); return; } a.disabled = true;
+  var r = await sb.rpc('set_maps_key', { k: k }); a.disabled = false; if (r.error) { toast(niceErr(r.error)); return; }
+  MAPS.nokey = false; MAPS.warned = false; PH = {}; closeSheet('sheet'); toast('Google photos are on'); };
+ACT.mapsoff = function(){ confirmBox('Turn off Google photos?', 'Leads go back to showing a map.', 'Turn off', async function(){ var r = await sb.rpc('set_maps_key', { k: '' }); if (r.error) { toast(niceErr(r.error)); return; } MAPS.nokey = true; closeSheet('sheet'); toast('Google photos are off'); }); };
 
 /* ============================== Inbox ============================== */
 var IV = { tab: null };
@@ -1577,7 +1645,7 @@ function repliesHtml(){
 function merow(go_, ic_, label, note, act){ return '<button type="button" class="mrow" ' + (act ? 'data-act="' + act + '"' : 'data-go="' + go_ + '"') + '><span class="mi">' + ic(ic_, 1.9) + '</span><span class="t"><b>' + label + '</b></span>' + (note ? '<em>' + note + '</em>' : '') + ic('chev', 2) + '</button>'; }
 VIEWS.me = function(){
   var own = isOwner(), role = ME.dbRole === 'owner' ? 'Owner' : ME.dbRole === 'admin' ? 'Admin' : ROLE === 'staff' ? (ME.title || 'Team') : 'View only';
-  var h = '<div class="meh"><span class="uav big">' + esc(initials(ME.name)) + '</span><div><h1 class="display uh1" style="margin:0;font-size:34px">' + esc(ME.name) + '</h1><small>' + esc(role) + ' · Local Lift Web</small></div></div>';
+  var h = '<div class="meh">' + avHtml(true) + '<div><h1 class="display uh1" style="margin:0;font-size:34px">' + esc(ME.name) + '</h1><small>' + esc(role) + ' · Local Lift Web</small></div></div>';
   if (ROLE !== 'viewer' && ROLE !== 'guest') {
     var ib = myInbox();
     h += '<div class="ucard meib"><div class="row" style="flex-wrap:nowrap;gap:14px">' + ILL.mail + '<div class="grow" style="min-width:0"><b>Your sending inbox</b><small class="ell">' +
@@ -1592,7 +1660,7 @@ VIEWS.me = function(){
   if (own) biz.push(merow('team', 'team', 'Team', D.TEAM.filter(function(p){ return p.role !== 'owner'; }).length + ' people'));
   if (seesMoney()) biz.push(merow('clients', 'money', 'Clients and revenue', 'only you'), merow('payouts', 'wallet', 'Payouts', ''));
   biz.push(merow('campaign', 'sliders', 'Email campaign', D.camp ? 'running' : ''));
-  if (realOwner()) biz.push(merow('texts', 'text', 'Text messages', D.TPL.length ? String(D.TPL.length) : ''));
+  if (realOwner()) biz.push(merow('texts', 'text', 'Text messages', D.TPL.length ? String(D.TPL.length) : ''), merow('', 'photo', 'Google photos and stars', MAPS.nokey ? 'set up' : '', 'mapskey'));
   if (ROLE === 'staff') biz.push(merow('leads', 'pin', 'My leads', ''));
   h += '<div class="mgrp"><div class="lab">Your business</div><div class="mlist">' + biz.join('') + '</div></div>';
   h += '<div class="mgrp"><div class="lab">This phone</div><div class="mlist"><div class="mrow sw"><span class="mi">' + ic('bell', 1.9) + '</span><span class="t"><b>Notifications</b><small>Replies, assignments and bookings</small></span><label class="switch"><input type="checkbox" data-act="push" id="pushSw"' + (PUSH.on ? ' checked' : '') + ' aria-label="Phone notifications"><span></span></label></div>' +
