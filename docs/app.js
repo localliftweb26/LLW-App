@@ -5,7 +5,7 @@ var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, a
 var KIND_IN = { photoshoot: 'Photoshoot', sales_call: 'Sales call', site_visit: 'Site visit' }, KIND_OUT = { 'Photoshoot': 'photoshoot', 'Sales call': 'sales_call', 'Site visit': 'site_visit' };
 var CSTATE = { building: 'Building', active: 'Active', paused: 'Paused' };
 var FOOTER = ['Local Lift Web', '(985) 400-7595 · localliftweb@gmail.com', 'localliftwebmarketing.com · Instagram @localliftweb', '586 Jessica Way, Covington, LA 70435', '', 'Marketing email from Local Lift Web. If you don’t want to hear from us again, just reply stop and you won’t hear from us again.'];
-var LIGHT = 'id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at';
+var LIGHT = 'id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
 
 var D = {
   biz: [], idx: {}, TEAM: [], BOOK: [], CLIENTS: [], FEED: [], ALERTS: [], TIME: [], PAYOUTS: [], REV: [], SERIES: [], CATS: [],
@@ -29,7 +29,8 @@ function mapBiz(r, b){
   b.owner = r.owner_name ? { name: r.owner_name, src: r.owner_source || '' } : null;
   b.ig = r.instagram ? { handle: igHandle(r.instagram), url: r.instagram } : null; b.fb = r.facebook || null;
   b.pipe = r.pipeline || 'new';
-  b.status = r.pipeline === 'queued' ? 'queued' : r.pipeline === 'outreach' || r.pipeline === 'replied' ? 'outreach' : r.pipeline === 'client' ? 'client' : null;
+  b.status = r.pipeline === 'queued' ? 'queued' : r.pipeline === 'outreach' || r.pipeline === 'replied' ? 'outreach' : r.pipeline === 'client' ? 'client' : r.pipeline === 'followup' ? 'followup' : r.pipeline === 'contacted' ? 'contacted' : null;
+  b.flag = !!r.delete_flag; b.flagBy = r.delete_flagged_by || null; b.touchedBy = r.contacted_by || null;
   b.replied = r.pipeline === 'replied' ? 'Replied' : null; b.step = r.outreach_step || 0; b.sentAt = ts(r.last_contact_at);
   b.assignee = r.assignee || null; b.lead = r.lead_type || 'local'; b.leadNote = r.lead_note || '';
   return b;
@@ -273,13 +274,15 @@ function ic(n, w){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentC
 var ROLE = 'viewer', ME = NOONE, view = 'home', screen = '';
 function can(p){ if (ROLE === 'guest') return false; if (ROLE === 'owner' && p !== 'clock' && p !== 'book') return true; return !!(ME.perms && ME.perms[p]); }
 function isOwner(){ return ROLE === 'owner'; }
+function realOwner(){ return ROLE === 'owner' && (!ME.dbRole || ME.dbRole === 'owner'); }
+function seesMoney(){ return realOwner(); }
 var NAV = [
   { v: 'home', label: 'Home', ic: 'pulse' }, { v: 'finder', label: 'Finder', ic: 'pin' },
   { v: 'leads', label: function(){ return ROLE === 'staff' ? 'My work' : 'Leads'; }, ic: function(){ return ROLE === 'staff' ? 'work' : 'users'; } },
   { v: 'alerts', label: 'Alerts', ic: 'bell', count: true }, { v: 'more', label: 'More', ic: 'grid', phone: true },
   { grp: 'Work' }, { v: 'campaign', label: 'Campaign', ic: 'sliders', desk: true }, { v: 'calendar', label: 'Calendar', ic: 'cal', desk: true },
-  { grp: 'Owner', owner: true }, { v: 'clients', label: 'Clients', ic: 'money', desk: true, owner: true }, { v: 'team', label: 'Team', ic: 'team', desk: true, owner: true },
-  { v: 'payouts', label: 'Payouts', ic: 'wallet', desk: true, owner: true }, { v: 'controls', label: 'Settings', ic: 'gear', desk: true }
+  { grp: 'Owner', owner: true }, { v: 'clients', label: 'Clients', ic: 'money', desk: true, owner: true, money: true }, { v: 'team', label: 'Team', ic: 'team', desk: true, owner: true },
+  { v: 'payouts', label: 'Payouts', ic: 'wallet', desk: true, owner: true, money: true }, { v: 'controls', label: 'Settings', ic: 'gear', desk: true }
 ];
 function val(x){ return typeof x === 'function' ? x() : x; }
 function unread(){ return D.ALERTS.filter(function(a){ return !a.seen; }).length; }
@@ -287,6 +290,7 @@ function buildNav(){
   var h = '<div class="railbrand"><i class="logo"></i></div><i class="ind" aria-hidden="true" id="ind"></i>';
   NAV.forEach(function(n){
     if (n.owner && !isOwner()) return;
+    if (n.money && !seesMoney()) return;
     if (n.grp) { h += '<div class="grp">' + n.grp + '</div>'; return; }
     var cls = n.phone ? 'phone' : n.desk ? 'desk' : '';
     var c = n.count && unread() ? '<span class="count">' + unread() + '</span>' : '';
@@ -315,7 +319,7 @@ function showScreen(id){
   window.scrollTo(0, 0);
 }
 function setRole(r){ if (r === 'guest') { try { history.replaceState(null, '', '#guest'); } catch (e) { } openGuest(); } }
-function allowedView(v){ if (['clients', 'team', 'payouts'].indexOf(v) >= 0) return isOwner(); return true; }
+function allowedView(v){ if (['clients', 'payouts'].indexOf(v) >= 0) return seesMoney(); if (v === 'team') return isOwner(); return true; }
 function segKnob(seg){ var on = seg.querySelector('button.on'), k = seg.querySelector('.knob'); if (!on || !k) return; k.style.width = on.offsetWidth + 'px'; k.style.transform = 'translateX(' + (on.offsetLeft - 3) + 'px)'; }
 
 var VIEWS = {};
@@ -439,7 +443,7 @@ function agenda(list){
 }
 var FEEDN = 9;
 function feedRow(f, isNew){ var p = P(f.who), b = B(f.biz);
-  return '<div class="' + (isNew ? 'new' : '') + '"><div class="av sm">' + initials(p.name) + '</div><div><b>' + esc(first(p.name)) + '</b> ' + esc(f.text) + ' <b>' + esc(b.name) + '</b>' + (f.amt ? ' · <span class="up">' + money(f.amt) + '</span>' : '') + '</div><time>' + esc(ago(f.at)) + '</time></div>'; }
+  return '<div class="' + (isNew ? 'new' : '') + '"><div class="av sm">' + initials(p.name) + '</div><div><b>' + esc(first(p.name)) + '</b> ' + esc(f.text) + ' <b>' + esc(b.name) + '</b>' + (f.amt && seesMoney() ? ' · <span class="up">' + money(f.amt) + '</span>' : '') + '</div><time>' + esc(ago(f.at)) + '</time></div>'; }
 function feedHtml(who){ return D.FEED.filter(function(f){ return !who || f.who === who; }).slice(0, FEEDN).map(function(f, i){ return feedRow(f, false); }).join(''); }
 function mini(label, n, fmt, d, i){ return '<div class="card mini lift rv" style="--i:' + i + '"><div class="sheen"></div><div><div class="lab">' + label + '</div><div class="v" data-count="' + n + '"' + (fmt ? ' data-fmt="' + fmt + '"' : '') + '>0</div></div><div class="d">' + d + '</div></div>'; }
 function funnelHtml(){
@@ -457,7 +461,8 @@ VIEWS.home = function(){
   h += installBanner();
   if (isOwner()) {
     var unr = unread(), noweb = D.biz.filter(function(b){ return b.lead === 'local' && b.ws === 'none' && !b.status; }).length, ck = checker();
-    h += '<div class="g3" style="margin-bottom:12px">' + mini('Revenue this month', mtd(), '$', revDelta(), 3) + mini('Monthly recurring', mrr(), '$', '<b>' + D.CLIENTS.filter(function(c){ return c.monthly && c.state !== 'Paused'; }).length + '</b> paying monthly', 4) +
+    h += '<div class="g3" style="margin-bottom:12px">' + (seesMoney() ? mini('Revenue this month', mtd(), '$', revDelta(), 3) + mini('Monthly recurring', mrr(), '$', '<b>' + D.CLIENTS.filter(function(c){ return c.monthly && c.state !== 'Paused'; }).length + '</b> paying monthly', 4)
+      : mini('Follow-ups', D.biz.filter(function(b){ return b.status === 'followup'; }).length, '', '<a href="#leads" data-act="lfgo" data-f="followup">Open follow-ups →</a>', 3) + mini('Flagged', D.biz.filter(function(b){ return b.flag; }).length, '', 'for deletion', 4)) +
       mini('Drafts ready', D.camp ? D.camp.drafts || 0 : 0, '', D.camp ? '<a href="#" data-act="gmail">Open Gmail drafts →</a>' : 'Gmail engine not linked yet', 5) + mini('New replies', unr, '', '<b>' + D.ALERTS.filter(function(a){ return a.status === 'Replied'; }).length + '</b> interested', 6) + '</div>';
     h += '<div class="g2 w"><div class="card rv" style="--i:7"><div class="card-h"><div class="eyebrow">Team, live</div><span class="live"><i></i>Live</span></div><div class="feed" id="feed">' + feedHtml() + '</div></div>' +
       '<div><div class="card rv" style="--i:8"><div class="card-h"><div class="eyebrow">Today</div><button class="btn sm ghost" data-go="calendar" type="button">Calendar</button></div>' + agenda(todays()) + '</div>' +
@@ -503,7 +508,7 @@ ACT.clock = async function(a){
   refreshClocks(); rerender();
 };
 ACT.gmail = function(a, e){ e.preventDefault(); window.open('https://mail.google.com/mail/?authuser=localliftwebsm@gmail.com#drafts', '_blank', 'noopener'); };
-function nextStep(b){ return b.status === 'outreach' ? (b.replied ? 'Reply waiting' : 'Follow up') : b.ws === 'none' ? 'Call: no website' : 'Visit'; }
+function nextStep(b){ if (b.status === 'followup') return 'Follow up'; if (b.status === 'contacted') return 'Contacted'; return b.status === 'outreach' ? (b.replied ? 'Reply waiting' : 'Follow up') : b.ws === 'none' ? 'Call: no website' : 'Visit'; }
 
 /* ============================== finder ============================== */
 var LON0 = -90.30, LON1 = -89.65, LAT0 = 30.15, LAT1 = 30.68, MW = 1000, MH = 944, UPM = 25.8; // units per mile
@@ -535,6 +540,10 @@ function statusTag(b){
   if (b.status === 'client') t += '<span class="tag fl">Client</span>';
   else if (b.status === 'outreach') t += '<span class="tag wh">' + (b.replied ? b.replied : 'Email ' + b.step + ' sent') + '</span>';
   else if (b.status === 'queued') t += '<span class="tag wh">Queued for outreach</span>';
+  else if (b.status === 'followup') t += '<span class="tag fl">Follow up</span>';
+  else if (b.status === 'contacted') t += '<span class="tag wh">Contacted' + (b.sentAt ? ' ' + esc(ago(b.sentAt)) : '') + '</span>';
+  else if (b.pipe === 'skipped') t += '<span class="tag dash">Ignored</span>';
+  if (b.flag) t += '<span class="tag dash">Flagged for deletion</span>';
   if (b.assignee) t += '<span class="tag">' + esc(first(P(b.assignee).name)) + '</span>';
   if (b.lead && b.lead !== 'local') t += '<span class="tag dash">' + (b.lead === 'chain' ? 'Chain or franchise' : 'Not a lead') + '</span>';
   return t;
@@ -544,6 +553,7 @@ function filtered(){
   var r = D.biz.map(function(b){ b.dist = miles(F.lat, F.lon, b.lat, b.lon); return b; }).filter(function(b){
     if (b.dist > F.r) return false;
     if (F.chains ? b.lead === 'local' : b.lead !== 'local') return false;
+    if (b.pipe === 'skipped' && !F.chains) return false;
     if (q && (b.name + ' ' + b.cat + ' ' + b.town).toLowerCase().indexOf(q) < 0) return false;
     if (F.ws === 'weak') { if (!(b.ws === 'has' && b.q && b.q.score < 60)) return false; } else if (F.ws !== 'all' && b.ws !== F.ws) return false;
     if (F.cat && b.cat !== F.cat) return false;
@@ -724,6 +734,7 @@ function bizHtml(b){
   h += '<div class="dsec"><span class="lab">Social</span><dl class="kv2"><dt>Instagram</dt><dd>' + (b.ig ? '<a href="' + esc(b.ig.url) + '" target="_blank" rel="noopener" style="color:inherit">' + esc(b.ig.handle) + ' ↗</a>' : '<span class="faint">None found</span>') + '</dd>' +
     '<dt>Facebook</dt><dd>' + (b.fb ? '<a href="' + esc(b.fb) + '" target="_blank" rel="noopener" style="color:inherit">Page ↗</a>' : '<span class="faint">None found</span>') + '</dd></dl></div>';
   var acts = '';
+  if (canClassify(b)) acts += '<button class="btn sm flame" data-act="classify" data-id="' + b.id + '" type="button">Classify lead</button>';
   if (can('outreach') && !b.status) acts += '<button class="btn sm flame" data-act="addout" data-id="' + b.id + '" type="button">Add to outreach</button>';
   if (isOwner()) acts += '<button class="btn sm ghost" data-act="assign" data-id="' + b.id + '" type="button">' + (b.assignee ? 'Reassign' : 'Assign') + '</button>';
   if (can('work')) acts += '<button class="btn sm ghost" data-act="logcall" data-id="' + b.id + '" type="button">Log a call or visit</button>';
@@ -789,12 +800,17 @@ ACT.savelog = function(a){ var b = B(a.getAttribute('data-id')), k = $('logSeg')
 /* ============================== leads / my work ============================== */
 var LF = { f: 'all', q: '' };
 VIEWS.leads = function(){
-  var own = isOwner(), chips = own ? [['all', 'All'], ['assigned', 'Assigned'], ['unassigned', 'Unassigned'], ['outreach', 'In outreach'], ['replied', 'Replied'], ['client', 'Clients']]
-    : [['all', ROLE === 'staff' ? 'Mine' : 'All'], ['replied', 'Replied'], ['outreach', 'In outreach']];
-  var base = D.biz.filter(function(b){ return ROLE === 'staff' ? b.assignee === ME.id : (b.status || b.assignee); });
+  var own = isOwner(), chips = own ? [['all', 'All'], ['followup', 'Follow-ups'], ['assigned', 'Assigned'], ['unassigned', 'Unassigned'], ['outreach', 'In outreach'], ['replied', 'Replied'], ['contacted', 'Contacted'], ['client', 'Clients'], ['flag', 'Flagged'], ['ignored', 'Ignored']]
+    : [['all', ROLE === 'staff' ? 'Mine' : 'All'], ['followup', 'Follow-ups'], ['replied', 'Replied'], ['outreach', 'In outreach'], ['contacted', 'Contacted']];
+  var base = D.biz.filter(function(b){
+    if (LF.f === 'ignored') return b.pipe === 'skipped';
+    if (LF.f === 'flag') return b.flag;
+    if (b.pipe === 'skipped') return false;
+    return ROLE === 'staff' ? (b.assignee === ME.id || b.touchedBy === ME.id) : (b.status || b.assignee || b.flag);
+  });
   var list = base.filter(function(b){
     if (LF.q && (b.name + ' ' + b.town + ' ' + b.cat).toLowerCase().indexOf(LF.q.toLowerCase()) < 0) return false;
-    return LF.f === 'all' || (LF.f === 'assigned' ? b.assignee : LF.f === 'unassigned' ? !b.assignee && b.status !== 'client' : LF.f === 'replied' ? b.replied : b.status === LF.f);
+    return LF.f === 'all' || (LF.f === 'assigned' ? b.assignee : LF.f === 'unassigned' ? !b.assignee && b.status !== 'client' : LF.f === 'replied' ? b.replied : LF.f === 'flag' || LF.f === 'ignored' ? true : b.status === LF.f);
   });
   var h = '<div class="pane-h rv"><div><div class="eyebrow">' + (own ? 'Everything in motion' : ROLE === 'staff' ? 'Assigned to you' : 'Pipeline') + '</div><h1 class="display">' + (own ? 'Leads' : ROLE === 'staff' ? 'My work' : 'Leads') + '</h1><p>' + list.length + ' of ' + base.length + '</p></div>' +
     (own ? '<button class="btn sm flame" data-go="finder" type="button">Find more <i>→</i></button>' : '') + '</div>';
@@ -943,7 +959,7 @@ function activity(pid, off){ var b = periodBounds(off);
     hours: hoursIn(pid, b[0], b[1]) }; }
 function earnings(pid, off, pay){
   var p = P(pid); pay = pay || p.pay; var a = activity(pid, off), lines = [];
-  if (pay.pct && pay.pct.on) lines.push([pay.pct.v + '% of ' + money(a.dealVal) + ' in deals', a.dealVal * pay.pct.v / 100]);
+  if (pay.pct && pay.pct.on) lines.push([seesMoney() ? pay.pct.v + '% of ' + money(a.dealVal) + ' in deals' : pay.pct.v + '% commission on ' + a.deals + ' deal' + (a.deals === 1 ? '' : 's'), a.dealVal * pay.pct.v / 100]);
   if (pay.flat && pay.flat.on) lines.push([money(pay.flat.v) + ' × ' + a.deals + ' deals', a.deals * pay.flat.v]);
   if (pay.book && pay.book.on) lines.push([money(pay.book.v) + ' × ' + a.books + ' bookings', a.books * pay.book.v]);
   if (pay.hour && pay.hour.on && p.perms.clock) lines.push([a.hours.toFixed(1) + ' hrs × ' + money(pay.hour.v), a.hours * pay.hour.v]);
@@ -1003,8 +1019,8 @@ function stats30(pid){ var since = Date.now() - 30 * 864e5, f = D.FEED.filter(fu
     deals: D.CLIENTS.filter(function(c){ return c.by === pid && c.since >= since; }).length, rev: D.CLIENTS.filter(function(c){ return c.by === pid && c.since >= since; }).reduce(function(s, c){ return s + c.setup + c.monthly; }, 0) }; }
 VIEWS.team = function(){
   var h = '<div class="pane-h rv"><div><div class="eyebrow">People and permissions</div><h1 class="display">Team</h1><p>New people start view-only. You turn on the rest.</p></div><button class="btn sm flame" data-act="invite" type="button">+ Add person</button></div>';
-  h += '<div class="card rv" style="--i:1"><div class="card-h"><div class="eyebrow">Last 30 days</div></div><div class="scroll"><table class="t stack"><thead><tr><th>Person</th><th class="n">Calls, visits, emails</th><th class="n">Bookings</th><th class="n">Deals</th><th class="n">Revenue</th></tr></thead><tbody>' +
-    D.TEAM.filter(function(p){ return p.status === 'active'; }).map(function(p){ var s = stats30(p.id); return '<tr><td data-l="Person"><div class="row" style="flex-wrap:nowrap"><div class="av sm' + (p.clockIn ? ' on' : '') + '">' + initials(p.name) + '</div><b>' + esc(p.name) + '</b></div></td><td class="n" data-l="Calls, visits">' + s.calls + '</td><td class="n" data-l="Bookings">' + s.books + '</td><td class="n" data-l="Deals">' + s.deals + '</td><td class="n" data-l="Revenue"><span class="amt">' + money(s.rev) + '</span></td></tr>'; }).join('') + '</tbody></table></div></div>';
+  h += '<div class="card rv" style="--i:1"><div class="card-h"><div class="eyebrow">Last 30 days</div></div><div class="scroll"><table class="t stack"><thead><tr><th>Person</th><th class="n">Calls, visits, emails</th><th class="n">Bookings</th><th class="n">Deals</th>' + (seesMoney() ? '<th class="n">Revenue</th>' : '') + '</tr></thead><tbody>' +
+    D.TEAM.filter(function(p){ return p.status === 'active'; }).map(function(p){ var s = stats30(p.id); return '<tr><td data-l="Person"><div class="row" style="flex-wrap:nowrap"><div class="av sm' + (p.clockIn ? ' on' : '') + '">' + initials(p.name) + '</div><b>' + esc(p.name) + '</b></div></td><td class="n" data-l="Calls, visits">' + s.calls + '</td><td class="n" data-l="Bookings">' + s.books + '</td><td class="n" data-l="Deals">' + s.deals + '</td>' + (seesMoney() ? '<td class="n" data-l="Revenue"><span class="amt">' + money(s.rev) + '</span></td>' : '') + '</tr>'; }).join('') + '</tbody></table></div></div>';
   h += '<div class="g2" style="margin-top:12px">' + D.TEAM.filter(function(p){ return p.role !== 'owner'; }).map(function(p, i){
     var tags = '<span class="tag">View</span>' + PERMS.filter(function(x){ return p.perms[x[0]]; }).map(function(x){ return '<span class="tag wh">' + ({ work: 'Leads', outreach: 'Outreach', book: 'Booking', clock: 'Hourly' })[x[0]] + '</span>'; }).join('');
     var st = p.status === 'invited' ? 'Invite sent ' + ago(p.last) : p.clockIn ? '<span class="up">On the clock · ' + dur(p.clockIn) + '</span>' : 'Active ' + ago(p.last);
@@ -1138,7 +1154,7 @@ function openInstall(){
   $('instTabs').addEventListener('click', function(e){ var b = e.target.closest('button[data-i]'); if (b) show(b.getAttribute('data-i')); }); show(/Android/i.test(navigator.userAgent) ? 'and' : /iPhone|iPad/i.test(navigator.userAgent) ? 'ios' : 'pc');
 }
 function openMore(){
-  var items = [['campaign', 'Campaign', 'sliders'], ['calendar', 'Calendar', 'cal']].concat(isOwner() ? [['clients', 'Clients', 'money'], ['team', 'Team', 'team'], ['payouts', 'Payouts', 'wallet']] : []).concat([['controls', 'Settings', 'gear']]);
+  var items = [['campaign', 'Campaign', 'sliders'], ['calendar', 'Calendar', 'cal']].concat(isOwner() ? (seesMoney() ? [['clients', 'Clients', 'money'], ['team', 'Team', 'team'], ['payouts', 'Payouts', 'wallet']] : [['team', 'Team', 'team']]) : []).concat([['controls', 'Settings', 'gear']]);
   openSheet('<h2>More</h2><div class="moregrid">' + items.map(function(i){ return '<button type="button" data-go="' + i[0] + '" class="' + (view === i[0] ? 'on' : '') + '">' + ic(i[2]) + i[1] + '</button>'; }).join('') +
     '<button type="button" data-act="install">' + ic('dl') + 'Install</button><button type="button" data-act="moreguest">' + ic('eye') + 'Guest view</button><button type="button" data-act="moreout">' + ic('out') + 'Sign out</button></div>');
 }
@@ -1152,3 +1168,53 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(function()
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function(){ });
 boot();
 }
+
+/* ============================== classify a lead ============================== */
+function canClassify(b){ return ROLE !== 'viewer' && ROLE !== 'guest' && (isOwner() || can('outreach') || (can('work') && b.assignee === ME.id)); }
+var CL = { id: null, pick: 'contacted', move: true };
+ACT.classify = function(a){ CL = { id: a.getAttribute('data-id'), pick: 'contacted', move: true }; openSheet(classifyHtml(), 'sheet'); };
+function classifyHtml(){
+  var b = B(CL.id);
+  var opt = function(k, t, d, sub){ return '<button type="button" class="clopt' + (CL.pick === k ? ' on' : '') + (k === 'delete' ? ' danger' : '') + '" data-act="clpick" data-k="' + k + '" aria-pressed="' + (CL.pick === k) + '"><span class="dot"></span><span class="t"><b>' + t + '</b><small>' + d + '</small></span></button>' + (sub || ''); };
+  var h = '<h2>Classify lead</h2><p class="muted small" style="margin:.25rem 0 1rem">' + esc(b.name) + (b.town ? ' · ' + esc(b.town) : '') + '</p><div class="clopts">';
+  h += opt('contacted', 'Contacted', 'You reached them by phone, visit or email.',
+    CL.pick === 'contacted' ? '<label class="clsub"><input type="checkbox" id="clMove"' + (CL.move ? ' checked' : '') + '><span>Move to follow-ups?</span></label>' : '');
+  h += opt('ignore', 'Ignore', 'Hides it from the finder and your lead lists.');
+  if (realOwner()) {
+    if (b.flag) h += opt('keep', 'Keep it', 'Flagged for deletion' + (b.flagBy ? ' by ' + esc(first(P(b.flagBy).name)) : '') + '. This clears the flag.');
+    h += opt('delete', 'Delete off database', 'Removes it for everyone. This can’t be undone.');
+  } else if (b.flag) h += opt('unflag', 'Remove deletion flag', 'Keeps it in the database.');
+  else h += opt('flag', 'Flag for deletion', 'Robert reviews it and decides.');
+  h += '</div><button class="btn flame block" data-act="cldo" type="button" style="margin-top:1.1rem">Save</button><button class="btn ghost block" data-act="close" type="button" style="margin-top:.5rem">Cancel</button>';
+  return h;
+}
+ACT.clpick = function(a){ var mv = $('clMove'); if (mv) CL.move = mv.checked; CL.pick = a.getAttribute('data-k'); openSheet(classifyHtml(), 'sheet'); };
+ACT.lfgo = function(a, e){ if (e) e.preventDefault(); LF.f = a.getAttribute('data-f'); go('leads'); };
+function afterClassify(b, gone){
+  closeSheet('sheet');
+  if ($('bizSheet').classList.contains('on')) { if (gone) closeSheet('bizSheet'); else openSheet(bizHtml(b), 'bizSheet'); }
+  if (view === 'finder' && typeof refreshFinder === 'function') refreshFinder(); else rerender();
+}
+ACT.cldo = async function(a){
+  var b = B(CL.id), mv = $('clMove'); if (mv) CL.move = mv.checked;
+  if (CL.pick === 'delete') {
+    confirmBox('Delete ' + b.name + '?', 'It’s removed from the database for everyone, with its notes and bookings. This can’t be undone.', 'Delete', async function(){
+      var r = await sb.from('businesses').delete().eq('id', b.id);
+      if (r.error) { toast(niceErr(r.error), true); return; }
+      var i = D.biz.indexOf(b); if (i >= 0) D.biz.splice(i, 1); delete D.idx[b.id];
+      toast(b.name + ' deleted'); afterClassify(b, true);
+    });
+    return;
+  }
+  var patch, msg, feed = null;
+  if (CL.pick === 'contacted') { patch = { pipeline: CL.move ? 'followup' : 'contacted', last_contact_at: new Date().toISOString() }; msg = CL.move ? 'Contacted. It’s in your follow-ups.' : 'Marked contacted'; feed = 'contacted'; }
+  else if (CL.pick === 'ignore') { patch = { pipeline: 'skipped' }; msg = 'Ignored. It won’t show in your lists.'; feed = 'ignored'; }
+  else if (CL.pick === 'flag') { patch = { delete_flag: true }; msg = 'Flagged. Robert will review it.'; feed = 'flagged for deletion'; }
+  else { patch = { delete_flag: false }; msg = CL.pick === 'keep' ? 'Kept. Flag cleared.' : 'Flag removed'; }
+  a.disabled = true;
+  var ok = await saveBiz(b, patch, msg);
+  a.disabled = false;
+  if (!ok) return;
+  if (feed) pushFeed({ who: ME.id, kind: CL.pick === 'contacted' ? 'call' : 'note', text: feed, biz: b.id });
+  afterClassify(b, CL.pick === 'ignore');
+};
