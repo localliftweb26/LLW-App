@@ -1185,6 +1185,15 @@ body::before{ content:""; position:fixed; inset:-20vmax; z-index:-1; pointer-eve
 .usteps{ padding-left:1.2rem; display:flex; flex-direction:column; gap:.55rem; color:var(--dim); font-size:14px; line-height:1.45; }
 .usteps a{ color:var(--ember); } .usteps b{ color:#fff; }
 
+
+/* Google's free map card, scaled to fit */
+.gmapw{ position:relative; overflow:hidden; border-radius:22px; background:#E9E5DF; box-shadow:var(--rim); height:300px; }
+.lphotos .gmapw{ margin:0 20px; }
+.gmap{ position:absolute; left:0; top:0; width:440px; height:300px; border:0; transform-origin:0 0; opacity:0; transition:opacity .4s ease; }
+.gopen{ margin-top:10px; gap:8px; }
+.lphotos .gopen{ display:flex; margin:10px 20px 0; width:calc(100% - 40px); }
+.gopen svg{ width:18px; height:18px; color:var(--ember); }
+#lmap:empty{ display:none; }
 @media (prefers-reduced-motion:reduce){
   body::before, .phskel i, .phs img, nav.tabs button.on::before{ animation:none !important; }
   .ucard, .task, .orow, .rcard, .lhead, .agrid, .udone, .view.on{ animation:none !important; }

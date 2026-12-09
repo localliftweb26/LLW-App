@@ -1547,23 +1547,25 @@ ACT.umact = function(a, e){ var k = a.getAttribute('data-a'); closeSheet('sheet'
 var PH = {}, MAPS = { nokey: false, warned: false };
 function phGet(id){ var x = PH[id]; if (x) return x; try { var c = JSON.parse(localStorage.getItem('llw_ph_' + id) || 'null'); if (c && Date.now() - c.t < 6 * 864e5) return (PH[id] = c.d); } catch (e) { } return null; }
 function phSet(id, d){ PH[id] = d; try { localStorage.setItem('llw_ph_' + id, JSON.stringify({ t: Date.now(), d: d })); } catch (e) { } }
-function mapsLink(b){ var d = phGet(b.id); return d && d.maps ? d.maps : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([b.name, b.address, b.town, 'LA'].filter(Boolean).join(' ')); }
-function mapFrame(b){ return '<a class="mapf" href="' + esc(mapsLink(b)) + '" target="_blank" rel="noopener" aria-label="Open ' + esc(b.name) + ' in Google Maps"><iframe tabindex="-1" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Map of ' + esc(b.name) + '" src="https://maps.google.com/maps?q=' + encodeURIComponent([b.name, b.address, b.town, 'LA'].filter(Boolean).join(', ')) + '&z=16&output=embed" onload="this.style.opacity=1"></iframe></a>'; }
+function mapsLink(b){ var d = phGet(b.id); return d && d.maps ? d.maps : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([b.name, b.town || 'Mandeville', 'LA'].join(', ')); }
+function mapFrame(b){ setTimeout(fitMaps, 0);
+  return '<div class="gmapw"><iframe class="gmap" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Google Maps listing for ' + esc(b.name) + '" src="https://maps.google.com/maps?q=' + encodeURIComponent([b.name, b.town || 'Mandeville', 'LA'].join(', ')) + '&z=16&output=embed" onload="this.style.opacity=1"></iframe></div>' +
+    '<a class="btn ghost block gopen" href="' + esc(mapsLink(b)) + '" target="_blank" rel="noopener">' + ic('photo', 2) + 'Photos and reviews on Google Maps</a>'; }
+function fitMaps(){ each(document.querySelectorAll('.gmapw'), function(w){ var f = w.querySelector('iframe'), s = Math.min(1, w.clientWidth / 440); if (!f || !w.clientWidth) return; f.style.transform = 'scale(' + s + ')'; w.style.height = Math.round(300 * s) + 'px'; }); }
+window.addEventListener('resize', fitMaps);
 function phHtml(b){
   var d = phGet(b.id);
   if (d === 'loading' || (!d && !MAPS.nokey)) { setTimeout(function(){ loadPlaces(b); }, 0); return '<div class="phskel" aria-label="Loading photos"><i></i></div>'; }
   if (d && d.photos && d.photos.length) return '<div class="phs" role="list" aria-label="Photos from Google">' + d.photos.map(function(p, i){
     return '<figure role="listitem"><img src="' + esc(p.uri) + '" alt="' + esc(b.name) + ' photo ' + (i + 1) + '" loading="' + (i ? 'lazy' : 'eager') + '" onerror="phBroken(\'' + b.id + '\')">' + (p.by ? '<figcaption>' + (p.byUri ? '<a href="' + esc(p.byUri) + '" target="_blank" rel="noopener">' + esc(p.by) + '</a>' : esc(p.by)) + '</figcaption>' : '') + '</figure>'; }).join('') + '</div>' +
     (d.photos.length > 1 ? '<div class="phdots">' + d.photos.map(function(){ return '<i></i>'; }).join('') + '</div>' : '');
-  return mapFrame(b) + (MAPS.nokey && realOwner() ? '<button class="phkey" type="button" data-act="mapskey">' + ic('photo', 2) + 'Turn on Google photos</button>' : '');
+  return mapFrame(b);
 }
 window.phBroken = function(id){ delete PH[id]; try { localStorage.removeItem('llw_ph_' + id); } catch (e) { } };
 function stars(v){ var h = ''; for (var i = 1; i <= 5; i++) { var f = v >= i ? 1 : v >= i - .5 ? .5 : 0; h += '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="sg' + i + '"><stop offset="' + (f * 100) + '%" stop-color="#FF8A3D"/><stop offset="' + (f * 100) + '%" stop-color="rgba(255,255,255,.22)"/></linearGradient></defs><path fill="url(#sg' + i + ')" d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.8 6.6 19.6l1.1-6L3.2 9.4l6.1-.8z"/></svg>'; } return h; }
 function starsHtml(b){ var d = phGet(b.id); if (!d || typeof d !== 'object' || d.rating == null) return '';
   return '<a class="lstars" href="' + esc(mapsLink(b)) + '" target="_blank" rel="noopener" aria-label="' + d.rating + ' stars from ' + d.count + ' Google reviews"><span class="st">' + stars(d.rating) + '</span><b>' + Number(d.rating).toFixed(1) + '</b><span>' + fmtN(d.count) + ' Google review' + (d.count === 1 ? '' : 's') + '</span></a>'; }
-function mapCard(b){ var d = phGet(b.id), hasPh = d && typeof d === 'object' && d.photos && d.photos.length;
-  return (hasPh ? mapFrame(b) : '') + '<div class="row" style="flex-wrap:nowrap;gap:10px;margin-top:' + (hasPh ? '12px' : '0') + '"><span class="mi">' + ic('map', 1.9) + '</span><div class="grow"><b>Google Maps</b><small>' + esc((b.address && b.town && b.address.indexOf(b.town) < 0 ? b.address + ', ' + b.town : b.address || b.town) || 'See the listing') + '</small></div>' +
-    '<a class="btn sm ghost" href="' + esc(mapsLink(b)) + '" target="_blank" rel="noopener">Open</a></div>'; }
+function mapCard(b){ var d = phGet(b.id), hasPh = d && typeof d === 'object' && d.photos && d.photos.length; return hasPh ? mapFrame(b) : ''; }
 async function loadPlaces(b, force){
   var c = phGet(b.id); if (!force && (c === 'loading' || (c && typeof c === 'object'))) return;
   PH[b.id] = 'loading';
@@ -1577,10 +1579,10 @@ function wireDots(){ var s = document.querySelector('#lph .phs'), dots = documen
 document.addEventListener('transitionend', function(e){ if (e.target && e.target.id === 'bizPanel') wireDots(); });
 ACT.mapskey = async function(){
   var st = null; try { var r = await sb.rpc('maps_status'); st = r.error ? null : r.data; } catch (e) { }
-  var h = '<h2>Google photos and stars</h2>';
+  var h = '<h2>Photos inside the app</h2>';
   if (!st) { openSheet(h + '<p class="muted">This needs one more update on our side. Try again in a bit.</p><button class="btn ghost block" data-act="close" type="button" style="margin-top:1rem">Close</button>', 'sheet'); return; }
   h += st.set ? '<div class="ucard"><b>Connected</b><small>This month: ' + st.details + ' of 950 lead lookups, ' + st.photos + ' of 950 photos. It stops at 950 so Google never charges.</small></div>'
-    : '<p class="muted" style="margin:.4rem 0 1rem">Leads get real Google photos and star ratings. Google’s free allowance covers about 300 leads a month, and the app stops before it would ever charge.</p>' +
+    : '<p class="muted" style="margin:.4rem 0 1rem">Every lead already shows Google’s map card with its stars, and a button that opens its photos and reviews in Google Maps. That part is free. This is only if you want the photos right inside the app: it needs a Google Maps key with billing turned on. Google’s free allowance covers about 300 leads a month and the app stops before it would charge.</p>' +
       '<ol class="usteps"><li>Open <a href="https://console.cloud.google.com/google/maps-apis/start" target="_blank" rel="noopener">Google Maps Platform</a> signed in as localliftweb@gmail.com.</li><li>Make a project and add a billing card when asked.</li><li>Turn on <b>Places API (New)</b>.</li><li>Under Keys and credentials, create an API key and limit it to Places API (New).</li><li>Copy the key (it starts with AIza) and paste it below.</li></ol>';
   h += '<label class="field" style="margin-top:1rem"><span>' + (st.set ? 'Replace the key' : 'Google Maps key') + '</span><input class="txt" id="mapsKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>' +
     '<button class="btn flame block" data-act="mapssave" type="button" style="margin-top:.8rem">Save key</button>' + (st.set ? '<button class="btn ghost block" data-act="mapsoff" type="button" style="margin-top:.6rem">Turn off</button>' : '');
@@ -1660,7 +1662,7 @@ VIEWS.me = function(){
   if (own) biz.push(merow('team', 'team', 'Team', D.TEAM.filter(function(p){ return p.role !== 'owner'; }).length + ' people'));
   if (seesMoney()) biz.push(merow('clients', 'money', 'Clients and revenue', 'only you'), merow('payouts', 'wallet', 'Payouts', ''));
   biz.push(merow('campaign', 'sliders', 'Email campaign', D.camp ? 'running' : ''));
-  if (realOwner()) biz.push(merow('texts', 'text', 'Text messages', D.TPL.length ? String(D.TPL.length) : ''), merow('', 'photo', 'Google photos and stars', MAPS.nokey ? 'set up' : '', 'mapskey'));
+  if (realOwner()) biz.push(merow('texts', 'text', 'Text messages', D.TPL.length ? String(D.TPL.length) : ''), merow('', 'photo', 'Photos inside the app', 'optional', 'mapskey'));
   if (ROLE === 'staff') biz.push(merow('leads', 'pin', 'My leads', ''));
   h += '<div class="mgrp"><div class="lab">Your business</div><div class="mlist">' + biz.join('') + '</div></div>';
   h += '<div class="mgrp"><div class="lab">This phone</div><div class="mlist"><div class="mrow sw"><span class="mi">' + ic('bell', 1.9) + '</span><span class="t"><b>Notifications</b><small>Replies, assignments and bookings</small></span><label class="switch"><input type="checkbox" data-act="push" id="pushSw"' + (PUSH.on ? ' checked' : '') + ' aria-label="Phone notifications"><span></span></label></div>' +
