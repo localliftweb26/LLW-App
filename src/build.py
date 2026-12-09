@@ -330,6 +330,143 @@ boot();
 }
 """)
 
+# ---------------- engine link, notifications ----------------
+a3 = rep(a3, "<span class=\"pill\"><b></b><span>On</span></span>", "<span class=\"pill\"><b></b><span>' + (D.camp.ai && D.camp.ai.on ? 'On' : 'Off') + '</span></span>")
+a3 = rep(a3, "'<div class=\"grow\"><div class=\"state\" style=\"font-size:1.25rem\">Writing emails</div>", "'<div class=\"grow\"><div class=\"state\" style=\"font-size:1.25rem\">' + (D.camp.ai && D.camp.ai.on ? 'Writing emails' : 'Needs your free key') + '</div>")
+a3 = rep(a3, "<div><b>' + (s === 1 ? 6 : 2) + '</b>in drafts</div>", "<div><b>' + (v.pending || 0) + '</b>in drafts</div>")
+a3 = rep(a3, "ACT.camp = async function(a){ D.camp.on = a.checked; var r = await sb.from('settings').upsert({ key: 'campaign', value: D.camp }); if (r.error) return toast(niceErr(r.error), true); toast(D.camp.on ? 'Campaign resumed' : 'Campaign paused'); rerender(); };",
+  "ACT.camp = async function(a){ var r = await sb.from('settings').upsert({ key: 'campaign_cmd', value: { paused: !a.checked, at: new Date().toISOString() } }); if (r.error) { a.checked = !a.checked; return toast(niceErr(r.error), true); } D.camp.on = a.checked; toast((a.checked ? 'Campaign resumes' : 'Campaign pauses') + ' within 15 minutes'); rerender(); };")
+a3 = rep(a3, "    '<div class=\"perm\"><div class=\"t\"><b>Phone notifications</b><small>Replies, bookings, deals. Coming in the next update.</small></div><span class=\"tag dash\">Soon</span></div>' +",
+  "    '<div class=\"perm\"><div class=\"t\"><b>Phone notifications</b><small>Replies, assignments and bookings on this device</small></div><label class=\"switch\"><input type=\"checkbox\" data-act=\"push\" id=\"pushSw\"' + (PUSH.on ? ' checked' : '') + ' aria-label=\"Phone notifications\"><span></span></label></div>' +")
+a3 = rep(a3, "<small>One short email each morning, once the Gmail engine is linked</small>", "<small>' + (D.camp ? 'One short email each morning at 7:15' : 'One short email each morning, once the Gmail engine is linked') + '</small>")
+a3 = rep(a3, "       ['AI writer (Gemini)', 'Writes each first email', D.camp && D.camp.ai ? '<span class=\"tag wh\">On</span>' : '<span class=\"tag dash\">Needs your free key</span>'],\n       ['Phone notifications', 'Push alerts on your phone', '<span class=\"tag dash\">Soon</span>']]",
+  "       ['AI writer (Gemini)', 'Writes each first email', D.camp && D.camp.ai && D.camp.ai.on ? '<span class=\"tag wh\">On</span>' : '<span class=\"tag dash\">Needs your free key</span>'],\n       ['Phone notifications', 'Turn on per device in Notifications', D.vapid ? '<span class=\"tag wh\">Ready</span>' : '<span class=\"tag dash\">Setting up</span>']]")
+a3 = rex(a3, r"ACT\.push = function\(a\)\{.*?\nACT\.pushok = function\(\)\{.*?\};\n", r"""var PUSH = { on: false };
+function standalone(){ return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+function b64u(s){ var p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, function(c){ return c.charCodeAt(0); }); }
+async function pushState(){ try { var r = await navigator.serviceWorker.ready, s = await r.pushManager.getSubscription(); PUSH.on = !!s; } catch (e) { PUSH.on = false; } var sw = $('pushSw'); if (sw) sw.checked = PUSH.on; }
+AFTER.controls = function(){ if ('serviceWorker' in navigator && 'PushManager' in window) pushState(); };
+ACT.push = async function(a){
+  if (!a.checked) { try { var r0 = await navigator.serviceWorker.ready, s0 = await r0.pushManager.getSubscription(); if (s0) { await sb.from('push_subscriptions').delete().eq('endpoint', s0.endpoint); await s0.unsubscribe(); } } catch (e) { } PUSH.on = false; toast('Notifications off on this device'); return; }
+  a.checked = false;
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !standalone()) {
+    openSheet('<h2>Turn on phone notifications</h2><p class="muted">On iPhone, notifications only work from the app on your home screen.</p><div class="steps"><div>In Safari, tap Share, then Add to Home Screen.</div><div>Open LLW from the new home screen icon and sign in.</div><div>Come back to Settings and turn this on, then tap Allow.</div></div><button class="btn ghost block" data-act="close" type="button" style="margin-top:1.2rem">Got it</button>'); return; }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) return toast('This browser can’t show notifications', true);
+  if (!D.vapid) return toast('Notifications are still being set up. Try again in a minute.', true);
+  var perm = await Notification.requestPermission();
+  if (perm !== 'granted') return toast('Notifications are blocked for this site. Allow them in your browser settings.', true);
+  try {
+    var reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(D.vapid) }), j = sub.toJSON();
+    var r2 = await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, profile_id: ME.id, keys: j.keys });
+    if (r2.error) throw r2.error;
+    PUSH.on = true; a.checked = true; toast('Notifications on. Sending a test…');
+    fn('push', { action: 'test' }).catch(function(){ });
+  } catch (e) { toast(niceErr(e), true); }
+};
+""")
+js_live_fix = None
+# ---------------- owner-only money, lead classification ----------------
+def rp(a, b):
+    """patch a string that must appear exactly once across the three screen files"""
+    global a1, a2, a3
+    hits = [(n, v.count(a)) for n, v in (('a1', a1), ('a2', a2), ('a3', a3))]
+    assert sum(c for _, c in hits) == 1, f'expected 1 of {a[:70]!r}, found {hits}'
+    if a in a1: a1 = a1.replace(a, b)
+    elif a in a2: a2 = a2.replace(a, b)
+    else: a3 = a3.replace(a, b)
+# revenue is the owner's alone (not admins, not employees)
+rp("function isOwner(){ return ROLE === 'owner'; }", "function isOwner(){ return ROLE === 'owner'; }\nfunction realOwner(){ return ROLE === 'owner' && (!ME.dbRole || ME.dbRole === 'owner'); }\nfunction seesMoney(){ return realOwner(); }")
+rp("function allowedView(v){ if (['clients', 'team', 'payouts'].indexOf(v) >= 0) return isOwner(); return true; }",
+   "function allowedView(v){ if (['clients', 'payouts'].indexOf(v) >= 0) return seesMoney(); if (v === 'team') return isOwner(); return true; }")
+rp("{ v: 'clients', label: 'Clients', ic: 'money', desk: true, owner: true }", "{ v: 'clients', label: 'Clients', ic: 'money', desk: true, owner: true, money: true }")
+rp("{ v: 'payouts', label: 'Payouts', ic: 'wallet', desk: true, owner: true }", "{ v: 'payouts', label: 'Payouts', ic: 'wallet', desk: true, owner: true, money: true }")
+rp("    if (n.owner && !isOwner()) return;", "    if (n.owner && !isOwner()) return;\n    if (n.money && !seesMoney()) return;")
+rp("isOwner() ? [['clients', 'Clients', 'money'], ['team', 'Team', 'team'], ['payouts', 'Payouts', 'wallet']] : []",
+   "isOwner() ? (seesMoney() ? [['clients', 'Clients', 'money'], ['team', 'Team', 'team'], ['payouts', 'Payouts', 'wallet']] : [['team', 'Team', 'team']]) : []")
+rp("(f.amt ? ' · <span class=\"up\">' + money(f.amt) + '</span>' : '')", "(f.amt && seesMoney() ? ' · <span class=\"up\">' + money(f.amt) + '</span>' : '')")
+rp("mini('Revenue this month', mtd(), '$', revDelta(), 3) + mini('Monthly recurring', mrr(), '$', '<b>' + D.CLIENTS.filter(function(c){ return c.monthly && c.state !== 'Paused'; }).length + '</b> paying monthly', 4) +",
+   "(seesMoney() ? mini('Revenue this month', mtd(), '$', revDelta(), 3) + mini('Monthly recurring', mrr(), '$', '<b>' + D.CLIENTS.filter(function(c){ return c.monthly && c.state !== 'Paused'; }).length + '</b> paying monthly', 4)\n      : mini('Follow-ups', D.biz.filter(function(b){ return b.status === 'followup'; }).length, '', '<a href=\"#leads\" data-act=\"lfgo\" data-f=\"followup\">Open follow-ups →</a>', 3) + mini('Flagged', D.biz.filter(function(b){ return b.flag; }).length, '', 'for deletion', 4)) +")
+rp("lines.push([pay.pct.v + '% of ' + money(a.dealVal) + ' in deals', a.dealVal * pay.pct.v / 100]);",
+   "lines.push([seesMoney() ? pay.pct.v + '% of ' + money(a.dealVal) + ' in deals' : pay.pct.v + '% commission on ' + a.deals + ' deal' + (a.deals === 1 ? '' : 's'), a.dealVal * pay.pct.v / 100]);")
+rp("<th class=\"n\">Revenue</th>", "' + (seesMoney() ? '<th class=\"n\">Revenue</th>' : '') + '")
+rp("<td class=\"n\" data-l=\"Revenue\"><span class=\"amt\">' + money(s.rev) + '</span></td>", "' + (seesMoney() ? '<td class=\"n\" data-l=\"Revenue\"><span class=\"amt\">' + money(s.rev) + '</span></td>' : '') + '")
+# lead states: follow up, contacted, ignored, flagged
+rp("  else if (b.status === 'queued') t += '<span class=\"tag wh\">Queued for outreach</span>';",
+   "  else if (b.status === 'queued') t += '<span class=\"tag wh\">Queued for outreach</span>';\n  else if (b.status === 'followup') t += '<span class=\"tag fl\">Follow up</span>';\n  else if (b.status === 'contacted') t += '<span class=\"tag wh\">Contacted' + (b.sentAt ? ' ' + esc(ago(b.sentAt)) : '') + '</span>';\n  else if (b.pipe === 'skipped') t += '<span class=\"tag dash\">Ignored</span>';\n  if (b.flag) t += '<span class=\"tag dash\">Flagged for deletion</span>';")
+rp("    if (F.chains ? b.lead === 'local' : b.lead !== 'local') return false;", "    if (F.chains ? b.lead === 'local' : b.lead !== 'local') return false;\n    if (b.pipe === 'skipped' && !F.chains) return false;")
+rp("function nextStep(b){ return b.status === 'outreach'", "function nextStep(b){ if (b.status === 'followup') return 'Follow up'; if (b.status === 'contacted') return 'Contacted'; return b.status === 'outreach'")
+rp("  var acts = '';\n", "  var acts = '';\n  if (canClassify(b)) acts += '<button class=\"btn sm flame\" data-act=\"classify\" data-id=\"' + b.id + '\" type=\"button\">Classify lead</button>';\n")
+rp("chips = own ? [['all', 'All'], ['assigned', 'Assigned'], ['unassigned', 'Unassigned'], ['outreach', 'In outreach'], ['replied', 'Replied'], ['client', 'Clients']]\n    : [['all', ROLE === 'staff' ? 'Mine' : 'All'], ['replied', 'Replied'], ['outreach', 'In outreach']];",
+   "chips = own ? [['all', 'All'], ['followup', 'Follow-ups'], ['assigned', 'Assigned'], ['unassigned', 'Unassigned'], ['outreach', 'In outreach'], ['replied', 'Replied'], ['contacted', 'Contacted'], ['client', 'Clients'], ['flag', 'Flagged'], ['ignored', 'Ignored']]\n    : [['all', ROLE === 'staff' ? 'Mine' : 'All'], ['followup', 'Follow-ups'], ['replied', 'Replied'], ['outreach', 'In outreach'], ['contacted', 'Contacted']];")
+rp("  var base = D.biz.filter(function(b){ return ROLE === 'staff' ? b.assignee === ME.id : (b.status || b.assignee); });",
+   "  var base = D.biz.filter(function(b){\n    if (LF.f === 'ignored') return b.pipe === 'skipped';\n    if (LF.f === 'flag') return b.flag;\n    if (b.pipe === 'skipped') return false;\n    return ROLE === 'staff' ? (b.assignee === ME.id || b.touchedBy === ME.id) : (b.status || b.assignee || b.flag);\n  });")
+rp(": LF.f === 'replied' ? b.replied : b.status === LF.f);", ": LF.f === 'replied' ? b.replied : LF.f === 'flag' || LF.f === 'ignored' ? true : b.status === LF.f);")
+a3 += r"""
+/* ============================== classify a lead ============================== */
+function canClassify(b){ return ROLE !== 'viewer' && ROLE !== 'guest' && (isOwner() || can('outreach') || (can('work') && b.assignee === ME.id)); }
+var CL = { id: null, pick: 'contacted', move: true };
+ACT.classify = function(a){ CL = { id: a.getAttribute('data-id'), pick: 'contacted', move: true }; openSheet(classifyHtml(), 'sheet'); };
+function classifyHtml(){
+  var b = B(CL.id);
+  var opt = function(k, t, d, sub){ return '<button type="button" class="clopt' + (CL.pick === k ? ' on' : '') + (k === 'delete' ? ' danger' : '') + '" data-act="clpick" data-k="' + k + '" aria-pressed="' + (CL.pick === k) + '"><span class="dot"></span><span class="t"><b>' + t + '</b><small>' + d + '</small></span></button>' + (sub || ''); };
+  var h = '<h2>Classify lead</h2><p class="muted small" style="margin:.25rem 0 1rem">' + esc(b.name) + (b.town ? ' · ' + esc(b.town) : '') + '</p><div class="clopts">';
+  h += opt('contacted', 'Contacted', 'You reached them by phone, visit or email.',
+    CL.pick === 'contacted' ? '<label class="clsub"><input type="checkbox" id="clMove"' + (CL.move ? ' checked' : '') + '><span>Move to follow-ups?</span></label>' : '');
+  h += opt('ignore', 'Ignore', 'Hides it from the finder and your lead lists.');
+  if (realOwner()) {
+    if (b.flag) h += opt('keep', 'Keep it', 'Flagged for deletion' + (b.flagBy ? ' by ' + esc(first(P(b.flagBy).name)) : '') + '. This clears the flag.');
+    h += opt('delete', 'Delete off database', 'Removes it for everyone. This can’t be undone.');
+  } else if (b.flag) h += opt('unflag', 'Remove deletion flag', 'Keeps it in the database.');
+  else h += opt('flag', 'Flag for deletion', 'Robert reviews it and decides.');
+  h += '</div><button class="btn flame block" data-act="cldo" type="button" style="margin-top:1.1rem">Save</button><button class="btn ghost block" data-act="close" type="button" style="margin-top:.5rem">Cancel</button>';
+  return h;
+}
+ACT.clpick = function(a){ var mv = $('clMove'); if (mv) CL.move = mv.checked; CL.pick = a.getAttribute('data-k'); openSheet(classifyHtml(), 'sheet'); };
+ACT.lfgo = function(a, e){ if (e) e.preventDefault(); LF.f = a.getAttribute('data-f'); go('leads'); };
+function afterClassify(b, gone){
+  closeSheet('sheet');
+  if ($('bizSheet').classList.contains('on')) { if (gone) closeSheet('bizSheet'); else openSheet(bizHtml(b), 'bizSheet'); }
+  if (view === 'finder' && typeof refreshFinder === 'function') refreshFinder(); else rerender();
+}
+ACT.cldo = async function(a){
+  var b = B(CL.id), mv = $('clMove'); if (mv) CL.move = mv.checked;
+  if (CL.pick === 'delete') {
+    confirmBox('Delete ' + b.name + '?', 'It’s removed from the database for everyone, with its notes and bookings. This can’t be undone.', 'Delete', async function(){
+      var r = await sb.from('businesses').delete().eq('id', b.id);
+      if (r.error) { toast(niceErr(r.error), true); return; }
+      var i = D.biz.indexOf(b); if (i >= 0) D.biz.splice(i, 1); delete D.idx[b.id];
+      toast(b.name + ' deleted'); afterClassify(b, true);
+    });
+    return;
+  }
+  var patch, msg, feed = null;
+  if (CL.pick === 'contacted') { patch = { pipeline: CL.move ? 'followup' : 'contacted', last_contact_at: new Date().toISOString() }; msg = CL.move ? 'Contacted. It’s in your follow-ups.' : 'Marked contacted'; feed = 'contacted'; }
+  else if (CL.pick === 'ignore') { patch = { pipeline: 'skipped' }; msg = 'Ignored. It won’t show in your lists.'; feed = 'ignored'; }
+  else if (CL.pick === 'flag') { patch = { delete_flag: true }; msg = 'Flagged. Robert will review it.'; feed = 'flagged for deletion'; }
+  else { patch = { delete_flag: false }; msg = CL.pick === 'keep' ? 'Kept. Flag cleared.' : 'Flag removed'; }
+  a.disabled = true;
+  var ok = await saveBiz(b, patch, msg);
+  a.disabled = false;
+  if (!ok) return;
+  if (feed) pushFeed({ who: ME.id, kind: CL.pick === 'contacted' ? 'call' : 'note', text: feed, biz: b.id });
+  afterClassify(b, CL.pick === 'ignore');
+};
+"""
+css_extra = """
+.clopts{ display:flex; flex-direction:column; gap:.55rem; }
+.clopt{ display:flex; align-items:flex-start; gap:.8rem; width:100%; text-align:left; padding:.85rem 1rem; border-radius:14px; background:var(--panel2); border:1px solid var(--line); color:var(--text); font:inherit; cursor:pointer; transition:border-color .2s var(--std), background .2s var(--std); }
+.clopt:hover{ border-color:var(--line2); }
+.clopt .dot{ flex:none; width:18px; height:18px; margin-top:.15rem; border-radius:50%; border:2px solid var(--line2); transition:border-color .2s var(--std), box-shadow .2s var(--std); }
+.clopt .t{ display:flex; flex-direction:column; gap:.15rem; }
+.clopt .t small{ color:var(--dim); font-size:.8rem; line-height:1.35; }
+.clopt.on{ border-color:var(--flame); background:rgba(255,102,0,.08); }
+.clopt.on .dot{ border-color:var(--flame); box-shadow:inset 0 0 0 4px var(--panel2), inset 0 0 0 9px var(--flame); }
+.clopt.danger.on{ border-color:var(--red); background:rgba(255,90,78,.08); }
+.clopt.danger.on .dot{ border-color:var(--red); box-shadow:inset 0 0 0 4px var(--panel2), inset 0 0 0 9px var(--red); }
+.clsub{ display:flex; align-items:center; gap:.6rem; margin:-.15rem 0 .2rem 2.6rem; padding:.55rem .8rem; border-radius:10px; background:var(--field); border:1px solid var(--line); font-size:.88rem; cursor:pointer; }
+.clsub input{ width:18px; height:18px; accent-color:var(--flame); margin:0; }
+"""
+
 # ---------------- css ----------------
 b64 = rd('/home/claude/llw/logo-white-112.b64').strip()
 css = (rd(P + 'base.css') + rd(P + 'app.css')).replace('__LOGO__', b64) + """
@@ -344,7 +481,7 @@ css = (rd(P + 'base.css') + rd(P + 'app.css')).replace('__LOGO__', b64) + """
 .live.off i{ background:#777 !important; animation:none !important; }
 #setupBox .field{ margin-bottom:.9rem; }
 .verdict.check, .verdict.wait{ display:block; }
-"""
+""" + css_extra
 
 # ---------------- assemble ----------------
 js = rd(A + 'src/live.js') + '\n' + a1 + a2 + a3
@@ -396,6 +533,18 @@ self.addEventListener('fetch', function(e){
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   if (e.request.mode === 'navigate') { e.respondWith(fetch(e.request).catch(function(){ return caches.match('index.html'); })); return; }
   e.respondWith(caches.match(e.request).then(function(r){ return r || fetch(e.request); }));
+});
+self.addEventListener('push', function(e){
+  var d = {}; try { d = e.data.json(); } catch (x) { d = { title: 'LLW', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'LLW', { body: d.body || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: d.tag || undefined, data: { url: d.url || '#alerts' } }));
+});
+self.addEventListener('notificationclick', function(e){
+  e.notification.close();
+  var url = new URL('./' + ((e.notification.data && e.notification.data.url) || ''), self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(list){
+    for (var i = 0; i < list.length; i++) { var c = list[i]; if ('focus' in c) { if ('navigate' in c) c.navigate(url).catch(function(){ }); return c.focus(); } }
+    return self.clients.openWindow(url);
+  }));
 });
 ''')
 open(OUT + 'CNAME', 'w').write('app.localliftwebmarketing.com\n')

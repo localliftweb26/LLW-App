@@ -4,8 +4,8 @@ var SB_URL = 'https://hyxqxmdmwcqbaojjwldd.supabase.co', SB_KEY = 'sb_publishabl
 var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
 var KIND_IN = { photoshoot: 'Photoshoot', sales_call: 'Sales call', site_visit: 'Site visit' }, KIND_OUT = { 'Photoshoot': 'photoshoot', 'Sales call': 'sales_call', 'Site visit': 'site_visit' };
 var CSTATE = { building: 'Building', active: 'Active', paused: 'Paused' };
-var FOOTER = ['Local Lift Web', '(985) 400-7595 · localliftweb@gmail.com', 'localliftwebmarketing.com · Instagram @localliftweb', '586 Jessica Way, Covington, LA 70435', '', 'Marketing email from Local Lift Web. Reply "unsubscribe" and I won’t email you again.'];
-var LIGHT = 'id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at';
+var FOOTER = ['Local Lift Web', '(985) 400-7595 · localliftweb@gmail.com', 'localliftwebmarketing.com · Instagram @localliftweb', '586 Jessica Way, Covington, LA 70435', '', 'Marketing email from Local Lift Web. If you don’t want to hear from us again, just reply stop and you won’t hear from us again.'];
+var LIGHT = 'id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
 
 var D = {
   biz: [], idx: {}, TEAM: [], BOOK: [], CLIENTS: [], FEED: [], ALERTS: [], TIME: [], PAYOUTS: [], REV: [], SERIES: [], CATS: [],
@@ -29,7 +29,8 @@ function mapBiz(r, b){
   b.owner = r.owner_name ? { name: r.owner_name, src: r.owner_source || '' } : null;
   b.ig = r.instagram ? { handle: igHandle(r.instagram), url: r.instagram } : null; b.fb = r.facebook || null;
   b.pipe = r.pipeline || 'new';
-  b.status = r.pipeline === 'queued' ? 'queued' : r.pipeline === 'outreach' || r.pipeline === 'replied' ? 'outreach' : r.pipeline === 'client' ? 'client' : null;
+  b.status = r.pipeline === 'queued' ? 'queued' : r.pipeline === 'outreach' || r.pipeline === 'replied' ? 'outreach' : r.pipeline === 'client' ? 'client' : r.pipeline === 'followup' ? 'followup' : r.pipeline === 'contacted' ? 'contacted' : null;
+  b.flag = !!r.delete_flag; b.flagBy = r.delete_flagged_by || null; b.touchedBy = r.contacted_by || null;
   b.replied = r.pipeline === 'replied' ? 'Replied' : null; b.step = r.outreach_step || 0; b.sentAt = ts(r.last_contact_at);
   b.assignee = r.assignee || null; b.lead = r.lead_type || 'local'; b.leadNote = r.lead_note || '';
   return b;
@@ -66,7 +67,7 @@ function buildRev(){
 }
 function buildCats(){ var c = {}; D.biz.forEach(function(b){ if (b.lead === 'local') c[b.cat] = (c[b.cat] || 0) + 1; }); D.CATS = Object.keys(c).sort(function(a, b){ return c[b] - c[a]; }).slice(0, 80).sort(); }
 function checker(){ var t = 0, d = 0; D.biz.forEach(function(b){ if (b.lead === 'local') { t++; if (b.ws !== 'wait') d++; } }); return { done: d, total: t }; }
-function setting(k, v){ if (k === 'guest_on') D.guestOn = v !== false; else if (k === 'notify') D.notif = Object.assign({ push: false, email: true }, v || {}); else if (k === 'campaign') D.camp = v; }
+function setting(k, v){ if (k === 'guest_on') D.guestOn = v !== false; else if (k === 'notify') D.notif = Object.assign({ push: false, email: true }, v || {}); else if (k === 'campaign') D.camp = v; else if (k === 'vapid_public') D.vapid = v; }
 
 async function loadBiz(say){
   var size = 1000, first = await sb.from('businesses').select(LIGHT, { count: 'exact' }).order('id').range(0, size - 1);
@@ -170,10 +171,9 @@ async function fn(name, body){
 }
 function gmailCompose(b){
   var to = b.email ? b.email.addr : '', biz = b.name, me = first(ME.name);
-  var body = 'Hi ' + biz + ' team,\n\nI’m ' + me + ' with Local Lift Web, a web design and photography studio here on the Northshore. ' +
-    (b.ws === 'none' ? 'I noticed ' + biz + ' doesn’t have a website yet, so I’d like to make you a free homepage mockup. No cost and no obligation.' :
-      'I took a look at your website and had a few quick ideas to help it bring in more customers. I’d be glad to make you a free homepage mockup to show what I mean.') +
-    '\n\nWould you like me to send one over?\n\n' + ME.name + '\n' + FOOTER.join('\n');
+  var body = 'Hi ' + biz + ' team,\n\n' +
+    'I’m ' + me + ' with Local Lift Web here on the Northshore, and ' + (b.ws === 'none' ? 'I noticed ' + biz + ' doesn’t have a website yet.' : 'I had a few ideas to help your website bring in more customers.') + '\n' +
+    'I’d like to make you a free homepage mockup with no cost or obligation, want me to send one over?\n\n' + ME.name + '\n' + FOOTER.join('\n');
   return 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent('Quick idea for ' + biz) + '&body=' + encodeURIComponent(body);
 }
 
