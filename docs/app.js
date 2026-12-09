@@ -153,7 +153,7 @@ function live(){
   });
   ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, function(p){
     var a = mapNote(p.new); if (D.ALERTS.some(function(x){ return x.id === a.id; })) return;
-    D.ALERTS.unshift(a); buildNav(); toast(a.status + (B(a.biz).name ? ': ' + B(a.biz).name : '')); if (view === 'alerts') soon(300);
+    D.ALERTS.unshift(a); buildNav(); toast(a.status + (B(a.biz).name ? ': ' + B(a.biz).name : '')); if (view === 'alerts' || view === 'inbox' || view === 'home') soon(300);
   });
   ch.on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, function(p){
     if (p.eventType === 'DELETE' || p.new.status === 'removed') { D.TEAM = D.TEAM.filter(function(x){ return x.id !== (p.new && p.new.id || p.old.id); }); }
@@ -1185,6 +1185,428 @@ function openMore(){
 ACT.moreguest = function(){ closeAll(); setRole('guest'); };
 ACT.moreout = function(){ signOut(); };
 
+
+/* ============================== 2026 phone redesign ==============================
+   Five tabs (Today, Leads, Inbox, Calendar, Me), task-first home, shorter lead lists,
+   one lead screen with big actions and a pinned "Mark contacted". Loaded last, so the
+   function declarations below replace the older ones of the same name. */
+IC.sun = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>';
+IC.inbox = '<path d="M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6z"/>';
+IC.user = '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>';
+IC.map = '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>';
+IC.filter = '<path d="M4 6h16M7 12h10M10 18h4"/>';
+IC.text = '<path d="M4 5h16v11H9l-5 4z"/>';
+IC.mail = '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>';
+IC.go = '<path d="M3 11 21 3l-8 18-2-8z"/>';
+IC.dots = '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>';
+IC.back = '<path d="M15 5l-7 7 7 7"/>';
+IC.chev = '<path d="m9 6 6 6-6 6"/>';
+IC.reply = '<path d="M10 8 4 13l6 5"/><path d="M4 13h10a6 6 0 0 1 6 6"/>';
+IC.flag = '<path d="M5 21V4h11l-2 4 2 4H5"/>';
+
+var ILL = {
+  sun: '<svg class="ill-sun" viewBox="0 0 320 88" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="uSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a160a"/><stop offset="1" stop-color="#161311"/></linearGradient></defs>' +
+    '<rect width="320" height="88" fill="url(#uSky)"/><g class="sunup"><circle cx="232" cy="62" r="22" fill="#FF6600"/><circle cx="232" cy="62" r="34" fill="#FF6600" opacity=".14"/></g>' +
+    '<rect y="58" width="320" height="30" fill="#0B0A09"/><path class="draw" d="M0 52h320" stroke="#FFFFFF" stroke-width="2" opacity=".85"/>' +
+    '<path class="draw d2" d="M14 52v12M46 52v12M78 52v12M110 52v12M142 52v12M174 52v12M206 52v12M238 52v12M270 52v12M302 52v12" stroke="#FFFFFF" stroke-width="1.6" opacity=".45"/>' +
+    '<path d="M150 72h40M196 78h56M60 76h48M262 70h30" stroke="#FF8A3D" stroke-width="1.6" stroke-linecap="round" opacity=".5"/>' +
+    '<path class="bird" d="M54 22q5-5 10 0q5-5 10 0" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" opacity=".7"/><path class="bird b2" d="M92 32q4-4 8 0q4-4 8 0" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity=".5"/></svg>',
+  plane: '<svg class="ill-plane" width="72" height="56" viewBox="0 0 72 56" aria-hidden="true"><path class="trail" d="M4 50C20 46 26 36 38 32" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2" stroke-dasharray="4 5"/>' +
+    '<g class="fly"><path d="M34 24 68 6 56 40 48 28z" fill="rgba(255,102,0,.18)" stroke="#FF6600" stroke-width="2.2" stroke-linejoin="round"/><path d="M48 28 68 6" stroke="#FF6600" stroke-width="2.2"/></g></svg>',
+  mail: '<svg class="ill-bob" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="9" width="38" height="27" rx="5" fill="rgba(255,102,0,.16)" stroke="#FF6600" stroke-width="2"/><path d="m4 12 18 13 18-13" fill="none" stroke="#FF6600" stroke-width="2" stroke-linejoin="round"/><circle cx="37" cy="9" r="5" fill="#FFFFFF"/></svg>',
+  site: function(ws){
+    var mark = ws === 'none' ? '<path d="M24 24l16 16M40 24 24 40" stroke="#FF6600" stroke-width="3" stroke-linecap="round"/>'
+      : ws === 'has' ? '<path d="m23 32 6 6 12-13" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
+      : '<path d="M28 28a4 4 0 1 1 5.6 3.7c-1 .4-1.6 1.2-1.6 2.3M32 40h0" fill="none" stroke="#FF8A3D" stroke-width="3" stroke-linecap="round"/>';
+    return '<svg width="64" height="52" viewBox="0 0 64 52" aria-hidden="true" style="flex:none"><rect x="2" y="2" width="60" height="48" rx="7" fill="none" stroke="rgba(255,255,255,.5)" stroke-width="2"/><path d="M2 13h60" stroke="rgba(255,255,255,.5)" stroke-width="2"/><circle cx="9" cy="7.5" r="1.6" fill="#FFFFFF"/><circle cx="15" cy="7.5" r="1.6" fill="#FFFFFF"/>' + mark + '</svg>';
+  },
+  done: '<svg class="ill-done" width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="30" fill="rgba(255,102,0,.14)"/><circle class="ring" cx="48" cy="48" r="30" fill="none" stroke="#FF6600" stroke-width="3" pathLength="100" stroke-dasharray="100"/>' +
+    '<path class="tick" d="m35 49 9 9 17-19" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" pathLength="100" stroke-dasharray="100"/>' +
+    '<path d="M48 6v8M48 82v8M6 48h8M82 48h8M18 18l6 6M72 72l6 6M18 78l6-6M72 24l6-6" stroke="#FF8A3D" stroke-width="2.4" stroke-linecap="round" class="burst"/></svg>',
+  search: '<svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="38" cy="38" r="22" fill="rgba(255,102,0,.12)" stroke="#FF6600" stroke-width="3"/><path d="m55 55 18 18" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/><path d="M30 34h16M30 42h10" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity=".6"/></svg>'
+};
+function emptyBox(ill, title, sub, btn){ return '<div class="uempty">' + ill + '<b>' + title + '</b>' + (sub ? '<p>' + sub + '</p>' : '') + (btn || '') + '</div>'; }
+
+/* ---------- navigation ---------- */
+NAV = [
+  { v: 'home', label: 'Today', ic: 'sun' }, { v: 'leads', label: 'Leads', ic: 'pin' },
+  { v: 'inbox', label: 'Inbox', ic: 'inbox', count: function(){ return (hasOutbox() ? outCount() : 0) + unread(); } },
+  { v: 'calendar', label: 'Calendar', ic: 'cal' }, { v: 'me', label: 'Me', ic: 'user' },
+  { grp: 'More' }, { v: 'finder', label: 'Map', ic: 'map', desk: true }, { v: 'campaign', label: 'Campaign', ic: 'sliders', desk: true },
+  { grp: 'Owner', owner: true }, { v: 'clients', label: 'Clients', ic: 'money', desk: true, owner: true, money: true }, { v: 'team', label: 'Team', ic: 'team', desk: true, owner: true },
+  { v: 'payouts', label: 'Payouts', ic: 'wallet', desk: true, owner: true, money: true }, { v: 'controls', label: 'Settings', ic: 'gear', desk: true }
+];
+var TABOF = { finder: 'leads', outbox: 'inbox', alerts: 'inbox', campaign: 'me', clients: 'me', team: 'me', payouts: 'me', controls: 'me', texts: 'me' };
+function markNav(){
+  var desk = window.innerWidth >= 1024, tabs = $('tabs'); if (!tabs) return;
+  var tv = desk && tabs.querySelector('button[data-v="' + view + '"]') ? view : (TABOF[view] || view), onBtn = null;
+  each(tabs.querySelectorAll('button[data-v]'), function(b){
+    var on = b.getAttribute('data-v') === tv; b.classList.toggle('on', on);
+    if (on) { b.setAttribute('aria-current', 'page'); if (getComputedStyle(b).display !== 'none') onBtn = b; } else b.removeAttribute('aria-current');
+  });
+  var ind = $('ind'); if (!ind) return;
+  ind.style.opacity = desk && onBtn ? 1 : 0;
+  if (desk && onBtn) ind.style.transform = 'translateY(' + onBtn.offsetTop + 'px)';
+}
+function allowedView(v){
+  if (['clients', 'payouts'].indexOf(v) >= 0) return seesMoney();
+  if (v === 'team') return isOwner(); if (v === 'texts') return realOwner();
+  return true;
+}
+function openMore(){ go('me'); }
+var REDIR = { outbox: ['inbox', 'send'], alerts: ['inbox', 'replies'], more: ['me'] };
+function go(v, quiet){
+  if (REDIR[v]) { if (REDIR[v][1]) IV.tab = REDIR[v][1]; v = REDIR[v][0]; }
+  if (!VIEWS[v] || !allowedView(v)) v = 'home';
+  view = v; closeAll();
+  var m = $('main');
+  m.innerHTML = '<section class="view on" id="v-' + v + '">' + VIEWS[v]() + '</section>';
+  markNav(); window.scrollTo(0, 0);
+  if (AFTER[v]) AFTER[v]();
+  counts(m); play(m.firstChild);
+  try { if (location.hash.slice(1) !== v) history.replaceState(null, '', '#' + v); } catch (e) { }
+}
+
+/* sub-screens get a back link on phones */
+(function(){
+  var back = { finder: ['leads', 'Leads'], campaign: ['me', 'Me'], clients: ['me', 'Me'], team: ['me', 'Me'], payouts: ['me', 'Me'], controls: ['me', 'Me'] };
+  Object.keys(back).forEach(function(v){ var f = VIEWS[v]; if (!f) return;
+    VIEWS[v] = function(){ return '<button class="backlink" type="button" data-go="' + back[v][0] + '">' + ic('back', 2.2) + back[v][1] + '</button>' + f(); }; });
+})();
+
+/* ---------- undo toast ---------- */
+var UT = { t: null, f: null };
+function undoToast(msg, undo){
+  var el = $('utoast');
+  if (!el) { el = document.createElement('div'); el.id = 'utoast'; el.setAttribute('role', 'status'); el.innerHTML = '<span></span><button type="button">Undo</button>'; document.body.appendChild(el);
+    el.querySelector('button').addEventListener('click', function(){ var f = UT.f; UT.f = null; el.classList.remove('on'); clearTimeout(UT.t); if (f) f(); }); }
+  el.querySelector('span').textContent = msg; UT.f = undo; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  clearTimeout(UT.t); UT.t = setTimeout(function(){ el.classList.remove('on'); UT.f = null; }, 6000);
+}
+
+/* ---------- shared lead helpers ---------- */
+function mineToo(b){ return b.assignee === ME.id || b.touchedBy === ME.id; }
+function inTerr(b){ return ME.towns && ME.towns.indexOf(b.town) >= 0 && (!ME.cats || !ME.cats.length || ME.cats.indexOf(b.cat) >= 0); }
+function distOf(b){ if (b.lat == null) return null; b.dist = miles(F.lat, F.lon, b.lat, b.lon); return b.dist; }
+function telOf(b){ return 'tel:' + String(b.phone || '').replace(/[^0-9+]/g, ''); }
+function dirOf(b){ return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent((b.name + ' ' + (b.address || b.town + ' LA')).trim()); }
+function wsShort(b){ return b.ws === 'none' ? 'No website' : b.ws === 'check' ? 'Needs check' : b.ws === 'wait' ? 'Not checked' : b.q && b.q.score < 60 ? 'Weak website' : 'Has website'; }
+function followDue(b){ return !b.sentAt || Date.now() - b.sentAt >= 2 * 864e5; }
+async function markContacted(b, move){
+  var prev = { pipeline: b.pipe, last_contact_at: b.sentAt ? new Date(b.sentAt).toISOString() : null };
+  var ok = await saveBiz(b, { pipeline: move ? 'followup' : 'contacted', last_contact_at: new Date().toISOString() });
+  if (!ok) return null;
+  var undone = false;
+  setTimeout(function(){ if (!undone) pushFeed({ who: ME.id, kind: 'call', text: 'contacted', biz: b.id }); }, 6500);
+  return function(){ undone = true; return saveBiz(b, prev, 'Undone'); };
+}
+
+/* ============================== Today ============================== */
+function ring(n){ return '<span class="uring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" pathLength="100" class="bg"/><circle cx="20" cy="20" r="17" pathLength="100" class="fg" stroke-dasharray="100"/></svg><b>' + (n || ic('check', 3)) + '</b></span>'; }
+function task(icn, title, sub, btns, extra){ return '<div class="task">' + '<span class="tic">' + ic(icn, 2) + '</span><div class="tb"><b>' + title + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + (extra || '') + (btns ? '<div class="tbtns">' + btns + '</div>' : '') + '</div></div>'; }
+function myFollowups(){ return D.biz.filter(function(b){ return b.status === 'followup' && (ROLE === 'staff' ? mineToo(b) : isOwner() ? (mineToo(b) || (!b.touchedBy && !b.assignee)) : true); }).sort(function(a, b){ return (a.sentAt || 0) - (b.sentAt || 0); }); }
+VIEWS.home = function(){
+  var d = new Date(), work = ROLE !== 'viewer' && ROLE !== 'guest';
+  var h = '<div class="uhead"><div class="udate"><i></i>' + d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }) + '</div><button class="uav" type="button" data-go="me" aria-label="Me and settings">' + esc(initials(ME.name)) + '</button></div>';
+  h += '<h1 class="display uh1">' + hello() + ', ' + esc(first(ME.name)) + '</h1>';
+  h += '<div class="sunrise">' + ILL.sun + '</div>';
+  var T = [];
+  if (can('clock')) T.push(task('clock', ME.clockIn ? 'On the clock' : 'Off the clock', ME.clockIn ? 'Since ' + hm(ME.clockIn) + ' · <span id="clockT">' + dur(ME.clockIn) + '</span>' : 'Clock in when you start work.',
+    '<button class="btn sm ' + (ME.clockIn ? 'ghost' : 'flame') + '" data-act="clock" type="button">' + (ME.clockIn ? 'Clock out' : 'Clock in') + '</button>'));
+  D.ALERTS.filter(function(a){ return a.kind === 'reply' && !a.seen && (isOwner() || ROLE === 'viewer' || mineToo(B(a.biz))); }).slice(0, 3).forEach(function(a){ var b = B(a.biz);
+    T.push(task('reply', 'Reply from ' + esc(b.name || 'a business'), esc(ago(a.at)), (can('outreach') ? '<button class="btn sm flame" data-act="ureply" data-id="' + a.id + '" type="button">Reply</button>' : '') +
+      (b.phone && work ? '<a class="btn sm ghost" href="' + esc(telOf(b)) + '" data-act="call">Call</a>' : '') + (b.id ? '<button class="btn sm ghost" data-act="biz" data-id="' + b.id + '" type="button">Open</button>' : ''),
+      a.text ? '<q>' + esc(String(a.text).slice(0, 140)) + '</q>' : '')); });
+  var fu = work ? myFollowups() : [], due = fu.filter(followDue);
+  due.slice(0, 3).forEach(function(b){ T.push(task('phone', 'Follow up: ' + esc(b.name), esc(b.cat + (b.town ? ' · ' + b.town : '')) + (b.sentAt ? ' · contacted ' + esc(ago(b.sentAt)) : ''),
+    (b.phone ? '<a class="btn sm flame" href="' + esc(telOf(b)) + '" data-act="call">Call</a><button class="btn sm ghost" data-act="texts" data-id="' + b.id + '" type="button">Text</button>' : '') + '<button class="btn sm ghost" data-act="biz" data-id="' + b.id + '" type="button">Open</button>')); });
+  if (due.length > 3) T.push(task('users', (due.length - 3) + ' more follow-ups due', 'Oldest first.', '<button class="btn sm ghost" data-act="lfgo" data-f="followup" type="button">See all</button>'));
+  if (hasOutbox() && outCount()) T.push(task('send', outCount() + ' email' + (outCount() === 1 ? '' : 's') + ' ready', 'Check them, then they send on their own.', '<button class="btn sm flame" data-act="goout" type="button">Review</button>'));
+  todays(isOwner() || ROLE === 'viewer' ? null : ME.id).forEach(function(k){ var b = B(k.biz), p = P(k.who);
+    T.push(task('cal', hm(k.at) + ' · ' + esc(k.kind) + ' at ' + esc(b.name), esc((b.town || '') + ' · ' + k.mins + ' min' + (isOwner() && p.id !== ME.id ? ' · ' + first(p.name) : '')),
+      '<a class="btn sm ghost" href="' + esc(dirOf(b)) + '" target="_blank" rel="noopener">Directions</a>')); });
+  var fl = isOwner() ? D.biz.filter(function(b){ return b.flag; }).length : 0;
+  if (fl) T.push(task('flag', fl + ' lead' + (fl === 1 ? '' : 's') + ' flagged for deletion', 'Keep or delete each one.', '<button class="btn sm ghost" data-act="lfgo" data-f="flag" type="button">Review</button>'));
+  var n = T.length - (can('clock') ? 1 : 0);
+  h += '<div class="uprog">' + ring(n) + '<div><b>' + (n ? n + ' thing' + (n === 1 ? '' : 's') + ' to do' : 'All caught up') + '</b><small>' + (n ? 'Start at the top.' : fu.length ? fu.length + ' follow-up' + (fu.length === 1 ? '' : 's') + ' coming up later.' : 'Nice work.') + '</small></div></div>';
+  h += '<div class="tasks">' + (T.length ? T.join('') : '') + '</div>';
+  if (!n) h += emptyBox(ILL.done, 'Nothing waiting on you', 'New replies, follow-ups and bookings show up here.', work ? '<button class="btn flame" data-go="leads" type="button">Find new leads</button>' : '');
+  if (seesMoney()) h += '<div class="umoney"><div><small>Revenue this month</small><b data-count="' + mtd() + '" data-fmt="$">0</b></div><div><small>Monthly recurring</small><b data-count="' + mrr() + '" data-fmt="$">0</b></div></div>';
+  else if (ROLE === 'staff') { var e = earnings(ME.id, 0); h += '<div class="umoney one"><div><small>Your pay · ' + esc(periodLabel(0)) + '</small><b data-count="' + Math.round(e.total) + '" data-fmt="$">0</b></div></div>'; }
+  if (isOwner() || ROLE === 'viewer') { FEEDN = 6; h += '<div class="card ufeed"><div class="card-h"><div class="eyebrow">Team activity</div><span class="live"><i></i>Live</span></div><div class="feed" id="feed">' + (feedHtml() || '<div class="empty-sm">No activity yet.</div>') + '</div></div>'; }
+  h += installBanner();
+  return h;
+};
+ACT.call = function(){ /* the tel: link does the work */ };
+ACT.ureply = function(a){ var x = byId(D.ALERTS, Number(a.getAttribute('data-id'))); if (!x) return; window.open('https://mail.google.com/mail/?authuser=localliftwebsm@gmail.com#search/' + encodeURIComponent('"' + B(x.biz).name + '"'), '_blank', 'noopener'); markRead([x]); };
+
+/* ============================== Leads ============================== */
+var LV = { tab: 'new', f: 'all', ws: 'all', q: '', n: 40 };
+function leadSets(){
+  var own = isOwner(), staff = ROLE === 'staff', A = { new: [], followup: [], working: [] };
+  D.biz.forEach(function(b){
+    if (b.lead !== 'local') return;
+    if (b.pipe === 'skipped') { if (own) A.working.push(b); return; }
+    if (b.status === 'followup') { if (!staff || mineToo(b)) A.followup.push(b); return; }
+    if (!b.status) {
+      if (!b.flag && (staff ? (b.assignee === ME.id || (!b.assignee && inTerr(b))) : true)) A.new.push(b);
+      if (own && (b.assignee || b.flag)) A.working.push(b);
+      return;
+    }
+    if (!staff || mineToo(b)) A.working.push(b);
+  });
+  return A;
+}
+function leadFilter(list, tab){
+  tab = tab || LV.tab; var q = LV.q.trim().toLowerCase();
+  var r = list.filter(function(b){
+    if (q && (b.name + ' ' + b.cat + ' ' + b.town).toLowerCase().indexOf(q) < 0) return false;
+    if (tab === 'new' && LV.ws !== 'all') { if (LV.ws === 'weak' ? !(b.ws === 'has' && b.q && b.q.score < 60) : b.ws !== LV.ws) return false; }
+    if (tab === 'working') {
+      var f = LV.f; if (f !== 'ignored' && b.pipe === 'skipped') return false; if (f === 'all') return true; if (f === 'flag') return b.flag; if (f === 'ignored') return b.pipe === 'skipped';
+      if (f === 'replied') return !!b.replied; if (f === 'assigned') return !!b.assignee; if (f === 'unassigned') return !b.assignee && b.status !== 'client';
+      return b.status === f;
+    }
+    return true;
+  });
+  r.forEach(distOf);
+  var wsRank = { none: 0, check: 1, wait: 2, has: 3 };
+  if (tab === 'new') r.sort(function(a, b){ return (b.assignee === ME.id) - (a.assignee === ME.id) || wsRank[a.ws] - wsRank[b.ws] || (a.dist || 0) - (b.dist || 0); });
+  else if (tab === 'followup') r.sort(function(a, b){ return (a.sentAt || 0) - (b.sentAt || 0); });
+  else r.sort(function(a, b){ return !!b.replied - !!a.replied || (b.sentAt || 0) - (a.sentAt || 0); });
+  return r;
+}
+function lrow(b){
+  var tag = LV.tab === 'new' ? (b.assignee === ME.id && ROLE === 'staff' ? '<em>Assigned to you</em> · ' : '')
+    : LV.tab === 'followup' ? '<em' + (followDue(b) ? ' class="hot"' : '') + '>' + (followDue(b) ? 'Due' : 'Later') + '</em> · '
+    : '<em' + (b.replied ? ' class="hot"' : '') + '>' + esc(b.flag ? 'Flagged' : b.pipe === 'skipped' ? 'Ignored' : nextStep(b)) + '</em> · ';
+  var sub = esc([b.cat, b.town, b.dist != null ? b.dist.toFixed(1) + ' mi' : ''].filter(Boolean).join(' · '));
+  if (LV.tab !== 'new' && b.sentAt) sub = esc([b.town, 'contacted ' + ago(b.sentAt)].filter(Boolean).join(' · '));
+  var sw = canClassify(b) && LV.tab !== 'followup' && b.status !== 'client';
+  return '<div class="lrow" data-id="' + b.id + '"' + (sw ? ' data-sw="1"' : '') + '>' + (sw ? '<div class="lunder" aria-hidden="true">' + ic('check', 2.4) + 'Reached</div>' : '') +
+    '<div class="lfront" data-act="biz" data-id="' + b.id + '" role="button" tabindex="0"><span class="lws ws-' + b.ws + '">' + ic(b.ws === 'none' ? 'noglobe' : b.ws === 'has' ? 'globe' : 'q', 2) + '</span>' +
+    '<span class="t"><b>' + esc(b.name) + '</b><small>' + tag + sub + '</small></span>' +
+    (b.phone && ROLE !== 'viewer' ? '<a class="lcall" href="' + esc(telOf(b)) + '" data-act="call" aria-label="Call ' + esc(b.name) + '">' + ic('phone', 2) + '</a>' : '') + '</div></div>';
+}
+function leadsListHtml(list){
+  if (!list.length) return LV.q ? emptyBox(ILL.search, 'No matches', 'Try another name, town or business type.') :
+    LV.tab === 'new' ? emptyBox(ILL.search, ROLE === 'staff' ? 'No new leads for you yet' : 'No new leads here', ROLE === 'staff' ? 'Robert assigns businesses to you, or sets your territory.' : 'Open the map to look in another area.', '<button class="btn flame" data-go="finder" type="button">Open the map</button>') :
+    LV.tab === 'followup' ? emptyBox(ILL.done, 'No follow-ups', 'When you mark a lead contacted, it lands here.') : emptyBox(ILL.done, 'Nothing in this list', '');
+  return list.slice(0, LV.n).map(lrow).join('') + (list.length > LV.n ? '<button class="btn ghost block lmore" data-act="lmore" type="button">Show more (' + (list.length - LV.n) + ' left)</button>' : '');
+}
+VIEWS.leads = function(){
+  var S = leadSets(), list = leadFilter(S[LV.tab]), own = isOwner();
+  var h = '<div class="uhead"><h1 class="display uh1" style="margin:0">Leads</h1><div class="row" style="gap:8px;flex-wrap:nowrap">' +
+    '<button class="ibtn" type="button" data-go="finder" aria-label="Map">' + ic('map', 2) + '</button><button class="ibtn' + (LV.ws !== 'all' || LV.f !== 'all' ? ' dot' : '') + '" type="button" data-act="lfilter" aria-label="Filter">' + ic('filter', 2) + '</button></div></div>';
+  if (ROLE === 'viewer') h += lockMsg('Read-only.');
+  h += '<form class="usearch" id="lSearch" role="search">' + ic('search', 2) + '<input class="txt" id="lq" type="search" placeholder="Search name, town or type" value="' + esc(LV.q) + '" aria-label="Search leads" autocomplete="off"></form>';
+  h += '<div class="useg" role="tablist" aria-label="Lead lists">' + [['new', 'New'], ['followup', 'Follow-ups'], ['working', ROLE === 'staff' ? 'Mine' : 'Working']].map(function(t){
+    return '<button type="button" role="tab" aria-selected="' + (LV.tab === t[0]) + '" class="' + (LV.tab === t[0] ? 'on' : '') + '" data-act="ltab" data-t="' + t[0] + '">' + t[1] + ' <span>' + fmtN(leadFilter(S[t[0]], t[0]).length) + '</span></button>'; }).join('') + '</div>';
+  var chip = LV.tab === 'new' && LV.ws !== 'all' ? FWS.filter(function(w){ return w[0] === LV.ws; })[0][1] : LV.tab === 'working' && LV.f !== 'all' ? (LFX.filter(function(x){ return x[0] === LV.f; })[0] || ['', ''])[1] : '';
+  if (chip) h += '<div class="chips"><button class="chip on" data-act="lclear" type="button">' + esc(chip) + ' ✕</button></div>';
+  if (LV.tab !== 'followup' && list.length && ROLE !== 'viewer' && 'ontouchstart' in window) h += '<p class="uhint">Swipe a lead left once you’ve reached them.</p>';
+  h += '<div class="llist" id="llist">' + leadsListHtml(list) + '</div>';
+  return h;
+};
+var LFX = [['all', 'Everything'], ['replied', 'Replied'], ['outreach', 'In outreach'], ['queued', 'Queued'], ['contacted', 'Contacted'], ['client', 'Clients'], ['assigned', 'Assigned'], ['unassigned', 'Unassigned'], ['flag', 'Flagged'], ['ignored', 'Ignored']];
+function refreshLeads(){ var l = $('llist'); if (!l || view !== 'leads') return; l.innerHTML = leadsListHtml(leadFilter(leadSets()[LV.tab])); }
+AFTER.leads = function(){
+  var t; $('lq').addEventListener('input', function(){ clearTimeout(t); var v = this.value; t = setTimeout(function(){ LV.q = v; LV.n = 40; refreshLeads(); }, 200); });
+  $('lSearch').addEventListener('submit', function(e){ e.preventDefault(); $('lq').blur(); });
+  wireSwipe($('llist'));
+  var more = window.IntersectionObserver && new IntersectionObserver(function(es){ es.forEach(function(e){ if (e.isIntersecting) { LV.n += 40; refreshLeads(); } }); }, { rootMargin: '400px' });
+  if (more) { var watch = function(){ more.disconnect(); var b = document.querySelector('.lmore'); if (b) more.observe(b); }; watch(); new MutationObserver(watch).observe($('llist'), { childList: true }); }
+};
+ACT.ltab = function(a){ LV.tab = a.getAttribute('data-t'); LV.n = 40; rerender(); };
+ACT.lmore = function(){ LV.n += 40; refreshLeads(); };
+ACT.lclear = function(){ LV.ws = 'all'; LV.f = 'all'; rerender(); };
+ACT.lf = function(a){ LV.tab = 'working'; LV.f = a.getAttribute('data-f'); go('leads'); };
+ACT.lfilter = function(){
+  var own = isOwner(), opt = function(k, v, cur, lab){ return '<button type="button" class="chip' + (cur === v ? ' on' : '') + '" data-act="lfset" data-k="' + k + '" data-v="' + v + '">' + esc(lab) + '</button>'; };
+  var h = '<h2>Filter leads</h2><div class="lab" style="margin:1rem 0 .5rem">New leads: website</div><div class="chips wrap">' + FWS.map(function(w){ return opt('ws', w[0], LV.ws, w[1]); }).join('') + '</div>';
+  h += '<div class="lab" style="margin:1rem 0 .5rem">' + (ROLE === 'staff' ? 'Mine' : 'Working') + ': show</div><div class="chips wrap">' + LFX.filter(function(x){ return own || ['all', 'replied', 'outreach', 'contacted'].indexOf(x[0]) >= 0; }).map(function(x){ return opt('f', x[0], LV.f, x[1]); }).join('') + '</div>';
+  h += '<button class="btn flame block" data-act="close" type="button" style="margin-top:1.2rem">Done</button>';
+  openSheet(h, 'sheet');
+};
+ACT.lfset = function(a){ var k = a.getAttribute('data-k'), v = a.getAttribute('data-v'); LV[k] = v; LV.tab = k === 'ws' ? 'new' : 'working'; LV.n = 40; each(a.parentNode.querySelectorAll('.chip'), function(c){ c.classList.toggle('on', c === a); }); rerender(); };
+
+/* swipe a row left to mark the lead contacted (moves it to follow-ups) */
+function wireSwipe(list){
+  if (!list) return;
+  var S = null;
+  list.addEventListener('touchstart', function(e){ var r = e.target.closest('.lrow[data-sw]'); if (!r || e.target.closest('.lcall')) return; var t = e.touches[0]; S = { r: r, f: r.querySelector('.lfront'), x: t.clientX, y: t.clientY, dx: 0, on: false }; }, { passive: true });
+  list.addEventListener('touchmove', function(e){ if (!S) return; var t = e.touches[0], dx = t.clientX - S.x, dy = t.clientY - S.y;
+    if (!S.on) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { S = null; return; } if (dx < -10 && Math.abs(dx) > Math.abs(dy)) { S.on = true; S.r.classList.add('drag'); } else return; }
+    S.dx = Math.max(-140, Math.min(0, dx)); S.f.style.transform = 'translateX(' + S.dx + 'px)'; S.r.classList.toggle('arm', S.dx < -90); if (e.cancelable) e.preventDefault(); }, { passive: false });
+  list.addEventListener('touchend', function(){ if (!S) return; var s = S; S = null; if (!s.on) return;
+    s.r.classList.remove('drag'); s.r.setAttribute('data-noclick', '1'); setTimeout(function(){ s.r.removeAttribute('data-noclick'); }, 400);
+    if (s.dx < -90) swipeDone(s.r); else { s.f.style.transform = ''; s.r.classList.remove('arm'); } });
+}
+document.addEventListener('click', function(e){ if (e.target.closest('.lrow[data-noclick]')) { e.stopPropagation(); e.preventDefault(); } }, true);
+async function swipeDone(r){
+  var b = B(r.getAttribute('data-id'));
+  r.classList.add('gone');
+  var undo = await markContacted(b, true);
+  if (!undo) { r.classList.remove('gone', 'arm'); r.querySelector('.lfront').style.transform = ''; return; }
+  setTimeout(function(){ refreshLeads(); refreshSegCounts(); buildNav(); }, 260);
+  undoToast(b.name + ' moved to follow-ups', function(){ undo().then(function(){ refreshLeads(); refreshSegCounts(); }); });
+}
+function refreshSegCounts(){ if (view !== 'leads') return; var S = leadSets(); each(document.querySelectorAll('.useg button'), function(x){ var s = x.querySelector('span'); if (s) s.textContent = fmtN(leadFilter(S[x.getAttribute('data-t')], x.getAttribute('data-t')).length); }); }
+
+/* ============================== one lead ============================== */
+var LD = { id: null, move: true, open: false };
+function bizHtml(b){
+  if (LD.id !== b.id) { LD = { id: b.id, move: true, open: false }; }
+  var d = b.dist != null ? b.dist : distOf(b), work = ROLE !== 'viewer' && ROLE !== 'guest';
+  var h = '<div class="ltop"><button class="ibtn" data-act="close" aria-label="Close" type="button">' + ic('back', 2.2) + '</button>' +
+    (work ? '<button class="ibtn" data-act="umore" data-id="' + b.id + '" aria-label="More actions" type="button">' + ic('dots', 2.6) + '</button>' : '') + '</div>';
+  h += '<div class="lhead"><small>' + esc(b.cat) + (d != null ? ' · ' + d.toFixed(1) + ' mi away' : '') + '</small><h2 id="bizName">' + esc(b.name) + '</h2>' +
+    (b.address ? '<p>' + esc(b.address) + '</p>' : '') + '<div class="ltags">' + '<span class="tag ' + (b.ws === 'none' ? 'fl' : '') + '">' + (b.ws === 'none' ? 'No website found' : wsShort(b)) + '</span>' + statusTag(b) + '</div></div>';
+  if (b.lead && b.lead !== 'local') h += '<div class="lockmsg">' + ic('lock') + '<span><b>' + (b.lead === 'chain' ? 'Chain or franchise.' : 'Not a business we pitch.') + '</b> ' + esc(b.leadNote || '') + '</span></div>';
+  var tile = function(on, cls, inner, attrs){ return on ? '<' + (attrs.indexOf('href=') >= 0 ? 'a' : 'button type="button"') + ' class="atile ' + cls + '" ' + attrs + '>' + inner + '</' + (attrs.indexOf('href=') >= 0 ? 'a' : 'button') + '>' : '<span class="atile off" aria-disabled="true">' + inner + '</span>'; };
+  h += '<div class="agrid">' +
+    tile(!!b.phone && work, 'pri', ic('phone', 2) + 'Call', 'href="' + esc(telOf(b)) + '" data-act="call"') +
+    tile(!!b.phone && work, '', ic('text', 1.9) + 'Text', 'data-act="texts" data-id="' + b.id + '"') +
+    tile(!!b.email && can('outreach'), '', ic('mail', 1.9) + 'Email', 'href="' + esc(b.email ? gmailCompose(b) : '#') + '" target="_blank" rel="noopener" data-act="mailed" data-id="' + b.id + '"') +
+    tile(true, '', ic('go', 1.9) + 'Go', 'href="' + esc(dirOf(b)) + '" target="_blank" rel="noopener"') + '</div>';
+  var wt = b.ws === 'none' ? 'No website anywhere' : b.ws === 'has' ? (b.q ? 'Website scores ' + b.q.score + ' of 100' : 'Has a website') : b.ws === 'check' ? 'Website needs a check' : 'Not checked yet';
+  var ws2 = b.ws === 'none' ? 'Not on Google, Facebook or Bing.' : b.ws === 'has' && b.site ? '<a href="https://' + esc(b.site) + '" target="_blank" rel="noopener">' + esc(b.site) + '</a>' : b.ws === 'check' ? 'Some checks disagree. Open it before you pitch.' : 'The checker hasn’t reached it yet.';
+  h += '<div class="ucard wsc">' + ILL.site(b.ws) + '<div class="grow"><b>' + wt + '</b><small>' + ws2 + (b.checkedAt && b.ws !== 'wait' ? ' Checked ' + esc(ago(b.checkedAt)) + '.' : '') + '</small>' +
+    '<details' + (LD.open ? ' open' : '') + ' id="evBox"><summary>How we know</summary><div class="ev" id="evList">' + evRows(b) + '</div><button class="btn sm ghost" data-act="recheck" data-id="' + b.id + '" type="button" style="margin-top:.7rem">Re-check now</button></details></div></div>';
+  if (b.ws === 'has' && b.q) { var q = b.q;
+    h += '<div class="ucard"><div class="lab">Website quality</div><div class="qrows">' + [['Works on phones', q.mobile], ['Secure (https)', q.https], ['Opens fast', q.speed <= 2.5, q.speed + 's'], ['Recently updated', q.year >= 2022, q.year ? '©' + q.year : 'no date']].map(function(r){
+      return '<div><span>' + r[0] + '</span><span class="' + (r[1] ? 'pass' : 'fail') + '">' + (r[2] ? r[2] + ' ' : '') + (r[1] ? '✓' : '✕') + '</span></div>'; }).join('') + '</div></div>'; }
+  h += '<div class="ucard"><div class="lab">How to pitch</div><p class="upitch">' + esc(pitch(b)) + '</p></div>';
+  var kv = [['Phone', b.phone ? '<a href="' + esc(telOf(b)) + '" data-act="call">' + esc(b.phone) + '</a>' : '<span class="faint">None listed</span>'],
+    ['Email', b.email ? esc(b.email.addr) : '<span class="faint">Not found</span>'],
+    ['Owner', b.owner ? esc(b.owner.name) : '<a href="https://coraweb.sos.la.gov/commercialsearch/commercialsearch.aspx" target="_blank" rel="noopener">Look up</a>'],
+    ['Instagram', b.ig ? '<a href="' + esc(b.ig.url) + '" target="_blank" rel="noopener">' + esc(b.ig.handle) + '</a>' : '<span class="faint">None found</span>'],
+    ['Facebook', b.fb ? '<a href="' + esc(b.fb) + '" target="_blank" rel="noopener">Page</a>' : '<span class="faint">None found</span>'],
+    ['Reviews', '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(b.name + ' ' + b.address) + '" target="_blank" rel="noopener">' + (b.rating ? b.rating + '★ · ' + b.reviews + ' on Google' : 'See on Google') + '</a>']];
+  h += '<div class="ucard"><div class="lab">Contact</div><dl class="ukv">' + kv.map(function(r){ return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl></div>';
+  var hist = D.FEED.filter(function(f){ return f.biz === b.id; }).slice(0, 6);
+  h += '<div class="ucard"><div class="lab">History</div><div class="uhist">' + (hist.length ? hist.map(function(f, i){ var p = P(f.who);
+    return '<div><i class="' + (i ? '' : 'on') + '"></i><span>' + esc(p.id === ME.id ? 'You' : first(p.name)) + ' ' + esc(f.text) + '<small>' + esc(day(f.at) + ', ' + hm(f.at)) + '</small></span></div>'; }).join('') : '<p class="faint small">Nothing logged yet.</p>') + '</div></div>';
+  if (canClassify(b) && b.status !== 'client') h += '<div class="lfoot" id="lfoot">' + footHtml(b) + '</div>';
+  return h;
+}
+function footHtml(b){
+  var fu = b.status === 'followup';
+  return '<label class="ucheck"><input type="checkbox" id="ldMove"' + (fu ? '' : ' checked') + '><span>' + (fu ? 'Keep in follow-ups' : 'Move to follow-ups') + '</span></label>' +
+    '<button class="btn flame block" data-act="umark" data-id="' + b.id + '" type="button">' + (fu ? 'Mark followed up' : 'Mark contacted') + '</button>';
+}
+ACT.umark = async function(a){
+  var b = B(a.getAttribute('data-id')), mv = $('ldMove'), move = mv ? mv.checked : true; a.disabled = true;
+  var undo = await markContacted(b, move);
+  if (!undo) { a.disabled = false; return; }
+  var f = $('lfoot'); if (f) f.innerHTML = '<div class="udone">' + '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#FF6600"/><path d="m14 25 7 7 13-15" fill="none" stroke="#0B0A09" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" pathLength="100" stroke-dasharray="100"/></svg>' +
+    '<div class="grow"><b>' + (move ? 'In your follow-ups' : 'Marked contacted') + '</b><small>' + (move ? 'It shows on Today when it’s due.' : 'It stays out of your follow-ups.') + '</small></div><button class="btn sm ghost" data-act="uundo" data-id="' + b.id + '" type="button">Undo</button></div>';
+  LD.undo = undo; buildNav(); soon(800);
+};
+ACT.uundo = async function(a){ var b = B(a.getAttribute('data-id')); if (!LD.undo) return; a.disabled = true; var u = LD.undo; LD.undo = null; await u(); var f = $('lfoot'); if (f) f.innerHTML = footHtml(b); buildNav(); soon(800); };
+document.addEventListener('toggle', function(e){ if (e.target.id === 'evBox') LD.open = e.target.open; }, true);
+ACT.umore = function(a){
+  var b = B(a.getAttribute('data-id')), own = isOwner(), it = [];
+  var row = function(act, label, sub, danger){ return '<button type="button" class="mrow' + (danger ? ' danger' : '') + '" data-act="umact" data-a="' + act + '" data-id="' + b.id + '"><span class="t"><b>' + label + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span>' + ic('chev', 2) + '</button>'; };
+  if (can('outreach') && !b.status) it.push(row('addout', 'Add to email outreach', 'The engine writes and queues an email'));
+  if (own) it.push(row('assign', b.assignee ? 'Reassign' : 'Assign to someone', b.assignee ? 'Now: ' + esc(first(P(b.assignee).name)) : ''));
+  if (can('work')) it.push(row('logcall', 'Log a call or visit', ''));
+  if (can('book')) it.push(row('book', 'Book a call, visit or shoot', ''));
+  if (canClassify(b)) it.push(row('uignore', 'Ignore this lead', 'Hides it from your lists'));
+  if (canClassify(b)) it.push(row('classify', realOwner() ? 'Delete or keep' : b.flag ? 'Remove deletion flag' : 'Flag for deletion', '', true));
+  if (own) it.push(row('leadtype', b.lead === 'local' ? 'Not a lead (chain)' : 'Make it a local lead', ''));
+  it.push(row('copybiz', 'Copy details', ''));
+  openSheet('<h2>' + esc(b.name) + '</h2><div class="mlist">' + it.join('') + '</div><button class="btn ghost block" data-act="close" type="button" style="margin-top:1rem">Cancel</button>', 'sheet');
+};
+ACT.umact = function(a, e){ var k = a.getAttribute('data-a'); closeSheet('sheet');
+  if (k === 'uignore') { CL = { id: a.getAttribute('data-id'), pick: 'ignore', move: true }; openSheet(classifyHtml(), 'sheet'); return; }
+  if (k === 'classify') { var b = B(a.getAttribute('data-id')); CL = { id: b.id, pick: realOwner() ? (b.flag ? 'keep' : 'delete') : b.flag ? 'unflag' : 'flag', move: true }; openSheet(classifyHtml(), 'sheet'); return; }
+  setTimeout(function(){ if (ACT[k]) ACT[k](a, e); }, 10); };
+
+/* ============================== Inbox ============================== */
+var IV = { tab: null };
+VIEWS.inbox = function(){
+  var mail = hasOutbox();
+  if (!IV.tab || (IV.tab === 'send' && !mail)) IV.tab = mail && outCount() ? 'send' : 'replies';
+  var tabs = (mail ? [['send', 'To send', outCount()]] : []).concat([['replies', 'Replies', unread()], ['activity', 'Activity', 0]]);
+  var h = '<div class="uhead"><h1 class="display uh1" style="margin:0">Inbox</h1>' + (IV.tab === 'replies' && unread() ? '<button class="btn sm ghost" data-act="readall" type="button">Mark all read</button>' : '') + '</div>';
+  h += '<div class="useg" role="tablist" aria-label="Inbox">' + tabs.map(function(t){ return '<button type="button" role="tab" aria-selected="' + (IV.tab === t[0]) + '" class="' + (IV.tab === t[0] ? 'on' : '') + '" data-act="itab" data-t="' + t[0] + '">' + t[1] + (t[2] ? ' <span class="hot">' + t[2] + '</span>' : '') + '</button>'; }).join('') + '</div>';
+  if (IV.tab === 'send') return h + sendHtml();
+  if (IV.tab === 'replies') return h + repliesHtml();
+  FEEDN = 40; return h + '<div class="card"><div class="card-h"><div class="eyebrow">Everyone, newest first</div><span class="live"><i></i>Live</span></div><div class="feed" id="feed">' + (D.FEED.slice(0, 40).map(function(f){ return feedRow(f, false); }).join('') || '<div class="empty-sm">No activity yet.</div>') + '</div></div>';
+};
+ACT.itab = function(a){ IV.tab = a.getAttribute('data-t'); rerender(); };
+function sendHtml(){
+  var pool = obPool(), list = obList(), rv = pool.filter(function(o){ return o.status === 'review'; }).length, ib = myInbox();
+  var sub = OB.f === 'review' ? (rv ? 'Check them, then they send on their own' + (ib && ib.status === 'connected' ? '. ' + (limitOf(ib) - sentToday(ME.id) > 0 ? (limitOf(ib) - sentToday(ME.id)) + ' more can go out today.' : 'Today’s limit is reached.') : '.') : 'New emails show up here each weekday morning.')
+    : 'Emails go out one at a time, weekdays 8:30–5 Central.';
+  var h = '<div class="ucard ibanner">' + ILL.plane + '<div class="grow"><b>' + (OB.f === 'review' ? (rv ? rv + ' email' + (rv === 1 ? '' : 's') + ' ready' : 'Nothing to review') : { scheduled: 'Approved and waiting', sent: 'Sent in the last 2 weeks', stopped: 'Cancelled' }[OB.f]) + '</b><small>' + esc(sub) + '</small></div></div>';
+  if (OB.f === 'review' && rv) h += '<button class="btn flame block" data-act="obapprall" type="button" style="margin:-4px 0 14px">Approve all ' + rv + '</button>';
+  var who = isOwner() ? [['all', 'Everyone']].concat(D.TEAM.filter(function(p){ return D.INBOX[p.id]; }).map(function(p){ return [p.id, p.id === ME.id ? 'Mine' : first(p.name)]; })) : [];
+  h += '<div class="chips">' + [['review', 'To review'], ['scheduled', 'Approved'], ['sent', 'Sent'], ['stopped', 'Cancelled']].map(function(c){ var n = pool.filter(function(o){ return OBG[c[0]].indexOf(o.status) >= 0; }).length;
+    return '<button class="chip' + (OB.f === c[0] ? ' on' : '') + '" data-act="obf" data-f="' + c[0] + '" type="button">' + c[1] + (n ? ' · ' + n : '') + '</button>'; }).join('') +
+    (who.length > 2 ? who.map(function(c){ return '<button class="chip' + (OB.who === c[0] ? ' on' : '') + '" data-act="obwho" data-w="' + c[0] + '" type="button">' + esc(c[1]) + '</button>'; }).join('') : '') + '</div>';
+  if (!list.length) return h + emptyBox(ILL.done, OB.f === 'review' ? 'All reviewed' : 'Nothing here', OB.f === 'review' ? 'Approved emails go out during sending hours.' : '');
+  return h + '<div class="olist">' + list.slice(0, 120).map(function(o, i){ var b = B(o.biz), parts = String(o.body).split('\n\n'), on = o.status !== 'review';
+    var btn = o.status === 'review' ? '<button class="ock" data-act="obok" data-id="' + o.id + '" type="button" aria-label="Approve email to ' + esc(b.name || o.to) + '">' + ic('check', 2.4) + '</button>'
+      : o.status === 'approved' ? '<button class="ock on" data-act="obback" data-id="' + o.id + '" type="button" aria-label="Approved. Move back to review">' + ic('check', 2.4) + '</button>'
+      : '<span class="faint small">' + (o.status === 'sent' ? esc(ago(o.sentAt)) : esc(o.status)) + '</span>';
+    return '<div class="orow" style="--i:' + Math.min(i, 8) + '"><div class="grow" data-act="uob" data-id="' + o.id + '" role="button" tabindex="0"><div class="otop"><b>' + esc(b.name || o.to) + '</b><span>' + esc(stepLabel(o.step)) + (isOwner() && o.sender !== ME.id ? ' · ' + esc(first(P(o.sender).name)) : '') + '</span></div>' +
+      '<div class="osub">' + esc(o.subject) + '</div><div class="obody">' + esc(parts[1] || parts[0] || '') + '</div></div>' + btn + '</div>'; }).join('') + '</div>';
+}
+ACT.obf = function(a){ OB.f = a.getAttribute('data-f'); rerender(); };
+ACT.uob = function(a){
+  var o = byId(D.OUT, a.getAttribute('data-id')); if (!o) return; var b = B(o.biz);
+  var btns = o.status === 'review' ? '<button class="btn flame" data-act="uobdo" data-a="obok" data-id="' + o.id + '" type="button" style="flex:2">Approve</button><button class="btn ghost" data-act="uobdo" data-a="obedit" data-id="' + o.id + '" type="button" style="flex:1">Edit</button>'
+    : o.status === 'approved' ? '<button class="btn ghost" data-act="uobdo" data-a="obback" data-id="' + o.id + '" type="button" style="flex:1">Back to review</button>' : '';
+  openSheet('<h2>' + esc(b.name || o.to) + '</h2><p class="muted small">To ' + esc(o.to) + ' · ' + esc(stepLabel(o.step)) + '</p><div class="ucard" style="margin-top:1rem"><b>' + esc(o.subject) + '</b><p class="omail">' + esc(o.body) + '</p></div>' +
+    (btns ? '<div class="row" style="flex-wrap:nowrap;margin-top:1rem">' + btns + '</div>' : '') +
+    (o.status === 'review' || o.status === 'approved' ? '<button class="btn ghost block" data-act="uobdo" data-a="obno" data-id="' + o.id + '" type="button" style="margin-top:.6rem">Don’t send</button>' : '') +
+    (b.id ? '<button class="btn ghost block" data-act="biz" data-id="' + b.id + '" type="button" style="margin-top:.6rem">Open the lead</button>' : ''), 'sheet');
+};
+ACT.uobdo = function(a, e){ var k = a.getAttribute('data-a'); if (k !== 'obedit') closeSheet('sheet'); ACT[k](a, e); };
+function repliesHtml(){
+  if (!D.ALERTS.length) return emptyBox(ILL.done, 'No replies yet', 'Replies, assignments and bookings show up here.');
+  return '<div class="rlist">' + D.ALERTS.slice(0, 80).map(function(a, i){ var b = B(a.biz), hot = a.status === 'Replied';
+    return '<div class="rcard' + (a.seen ? '' : ' unread') + '" style="--i:' + Math.min(i, 8) + '"><div class="rtop"><span class="mono' + (hot ? ' hot' : '') + '">' + esc(initials(b.name || a.status)) + '</span><div class="grow"><b>' + esc(b.name || a.status) + '</b><small>' + esc([a.status, b.town].filter(Boolean).join(' · ')) + '</small></div><time>' + esc(ago(a.at)) + '</time></div>' +
+      (a.text ? '<p>' + esc(a.text) + '</p>' : '') + '<div class="tbtns">' + (can('outreach') && a.kind === 'reply' ? '<button class="btn sm flame" data-act="ureply" data-id="' + a.id + '" type="button">Reply</button>' : '') +
+      (b.id ? '<button class="btn sm ghost" data-act="biz" data-id="' + b.id + '" type="button">Open lead</button>' : '') + (a.seen ? '' : '<button class="btn sm ghost" data-act="seen" data-id="' + a.id + '" type="button">Mark read</button>') + '</div></div>'; }).join('') + '</div>';
+}
+
+/* ============================== Me ============================== */
+function merow(go_, ic_, label, note, act){ return '<button type="button" class="mrow" ' + (act ? 'data-act="' + act + '"' : 'data-go="' + go_ + '"') + '><span class="mi">' + ic(ic_, 1.9) + '</span><span class="t"><b>' + label + '</b></span>' + (note ? '<em>' + note + '</em>' : '') + ic('chev', 2) + '</button>'; }
+VIEWS.me = function(){
+  var own = isOwner(), role = ME.dbRole === 'owner' ? 'Owner' : ME.dbRole === 'admin' ? 'Admin' : ROLE === 'staff' ? (ME.title || 'Team') : 'View only';
+  var h = '<div class="meh"><span class="uav big">' + esc(initials(ME.name)) + '</span><div><h1 class="display uh1" style="margin:0;font-size:34px">' + esc(ME.name) + '</h1><small>' + esc(role) + ' · Local Lift Web</small></div></div>';
+  if (ROLE !== 'viewer' && ROLE !== 'guest') {
+    var ib = myInbox();
+    h += '<div class="ucard meib"><div class="row" style="flex-wrap:nowrap;gap:14px">' + ILL.mail + '<div class="grow" style="min-width:0"><b>Your sending inbox</b><small class="ell">' +
+      (realOwner() ? esc(ib ? ib.email : 'localliftwebsm@gmail.com') + (ib ? ' · ' + sentToday(ME.id) + ' of ' + limitOf(ib) + ' today' : '') : ib ? esc(ib.email) + ' · ' + (ib.status === 'connected' ? sentToday(ME.id) + ' of ' + limitOf(ib) + ' today' : ib.status === 'pending' ? 'not connected yet' : 'paused') : 'Not set up') + '</small></div>' +
+      (!realOwner() && (!ib || ib.status !== 'connected') ? '<button class="btn sm flame" data-act="inboxset" type="button">Connect</button>' : '') + '</div>';
+    if (ib && canAuto()) h += '<div class="mesep"></div><div class="perm"><div class="t"><b>Send automatically</b><small>' + (ib.auto ? 'New emails go out without review' : 'Off · you approve each email') + '</small></div><label class="switch"><input type="checkbox" data-act="obauto"' + (ib.auto ? ' checked' : '') + ' aria-label="Send automatically"><span></span></label></div>';
+    else if (ib) h += '<div class="mesep"></div><p class="faint small">You approve each email in Inbox before it sends.</p>';
+    if (!realOwner() && ib && ib.status === 'connected') h += '<button class="btn sm ghost" data-act="inboxoff" type="button" style="margin-top:.8rem">Disconnect</button>';
+    h += '</div>';
+  }
+  var biz = [];
+  if (own) biz.push(merow('team', 'team', 'Team', D.TEAM.filter(function(p){ return p.role !== 'owner'; }).length + ' people'));
+  if (seesMoney()) biz.push(merow('clients', 'money', 'Clients and revenue', 'only you'), merow('payouts', 'wallet', 'Payouts', ''));
+  biz.push(merow('campaign', 'sliders', 'Email campaign', D.camp ? 'running' : ''));
+  if (realOwner()) biz.push(merow('texts', 'text', 'Text messages', D.TPL.length ? String(D.TPL.length) : ''));
+  if (ROLE === 'staff') biz.push(merow('leads', 'pin', 'My leads', ''));
+  h += '<div class="mgrp"><div class="lab">Your business</div><div class="mlist">' + biz.join('') + '</div></div>';
+  h += '<div class="mgrp"><div class="lab">This phone</div><div class="mlist"><div class="mrow sw"><span class="mi">' + ic('bell', 1.9) + '</span><span class="t"><b>Notifications</b><small>Replies, assignments and bookings</small></span><label class="switch"><input type="checkbox" data-act="push" id="pushSw"' + (PUSH.on ? ' checked' : '') + ' aria-label="Phone notifications"><span></span></label></div>' +
+    merow('', 'dl', 'Add to home screen', '', 'install') + merow('controls', 'gear', 'Settings', '') + (own ? merow('', 'eye', 'Guest view', '', 'moreguest') : '') +
+    '<button type="button" class="mrow out" data-act="moreout"><span class="mi">' + ic('out', 1.9) + '</span><span class="t"><b>Sign out</b></span></button></div></div>';
+  return h;
+};
+AFTER.me = function(){ if ('serviceWorker' in navigator && 'PushManager' in window) pushState(); };
+VIEWS.texts = function(){ return '<button class="backlink" type="button" data-go="me">' + ic('back', 2.2) + 'Me</button><h1 class="display uh1">Text messages</h1><p class="muted" style="margin:-6px 0 14px">Ready-to-send texts. Tap Text on any lead to use one.</p>' + textsCard(); };
+
+/* keep the old Today/Inbox in step with live changes */
+setInterval(function(){ var c = $('clockT'); if (c && ME.clockIn) c.textContent = dur(ME.clockIn); }, 20000);
+
+
 /* ============================== start ============================== */
 setInterval(function(){ var c = $('clockT'); if (c && ME.clockIn) c.textContent = dur(ME.clockIn); }, 20000);
 window.addEventListener('hashchange', function(){ var v = location.hash.slice(1); if (v === 'guest') { openGuest(); return; } if (VIEWS[v] && v !== view && screen === 'app') go(v); });
@@ -1439,3 +1861,6 @@ ACT.tpldel = function(a){
     D.TPL = D.TPL.filter(function(x){ return x.id !== id; }); closeSheet('sheet'); rerender();
   });
 };
+
+ACT.lfgo = function(a, e){ if (e) e.preventDefault(); var f = a.getAttribute('data-f'); if (f === 'followup') LV.tab = 'followup'; else { LV.tab = 'working'; LV.f = f; } go('leads'); };
+ACT.goout = function(a, e){ if (e) e.preventDefault(); IV.tab = 'send'; go('inbox'); };
