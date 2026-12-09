@@ -851,3 +851,16 @@ a.btn{ text-decoration:none; }
 .clopt.danger.on .dot{ border-color:var(--red); box-shadow:inset 0 0 0 4px var(--panel2), inset 0 0 0 9px var(--red); }
 .clsub{ display:flex; align-items:center; gap:.6rem; margin:-.15rem 0 .2rem 2.6rem; padding:.55rem .8rem; border-radius:10px; background:var(--field); border:1px solid var(--line); font-size:.88rem; cursor:pointer; }
 .clsub input{ width:18px; height:18px; accent-color:var(--flame); margin:0; }
+
+.obrow{ padding:1rem 0; border-bottom:1px solid var(--line); }
+.obrow:first-child{ padding-top:.2rem; }
+.obrow:last-child{ border-bottom:0; padding-bottom:.2rem; }
+.obtop{ display:flex; flex-wrap:wrap; gap:.15rem .7rem; align-items:baseline; }
+.obsub{ margin-top:.4rem; font-weight:600; }
+.obbody{ margin-top:.25rem; color:var(--dim); font-size:.88rem; line-height:1.5; white-space:pre-line; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
+.paircode{ font-family:var(--bebas); font-size:3.2rem; letter-spacing:.2em; text-align:center; color:var(--flame); margin:1.2rem 0 .1rem; }
+.steps{ margin:1rem 0 1.2rem; padding-left:1.2rem; display:flex; flex-direction:column; gap:.55rem; color:var(--dim); font-size:.92rem; line-height:1.45; }
+.steps b{ color:var(--text); } .steps a{ color:var(--ember); }
+a.clopt{ text-decoration:none; }
+.clopt small{ word-break:break-word; }
+button.tag{ font:inherit; }
