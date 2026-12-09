@@ -4,7 +4,7 @@ var SB_URL = 'https://hyxqxmdmwcqbaojjwldd.supabase.co', SB_KEY = 'sb_publishabl
 var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
 var KIND_IN = { photoshoot: 'Photoshoot', sales_call: 'Sales call', site_visit: 'Site visit' }, KIND_OUT = { 'Photoshoot': 'photoshoot', 'Sales call': 'sales_call', 'Site visit': 'site_visit' };
 var CSTATE = { building: 'Building', active: 'Active', paused: 'Paused' };
-var FOOTER = ['Local Lift Web', '(985) 400-7595 · localliftweb@gmail.com', 'localliftwebmarketing.com · Instagram @localliftweb', '586 Jessica Way, Covington, LA 70435', '', 'Marketing email from Local Lift Web. Reply "unsubscribe" and I won’t email you again.'];
+var FOOTER = ['Local Lift Web', '(985) 400-7595 · localliftweb@gmail.com', 'localliftwebmarketing.com · Instagram @localliftweb', '586 Jessica Way, Covington, LA 70435', '', 'Marketing email from Local Lift Web. If you don’t want to hear from us again, just reply stop and you won’t hear from us again.'];
 var LIGHT = 'id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at';
 
 var D = {
@@ -66,7 +66,7 @@ function buildRev(){
 }
 function buildCats(){ var c = {}; D.biz.forEach(function(b){ if (b.lead === 'local') c[b.cat] = (c[b.cat] || 0) + 1; }); D.CATS = Object.keys(c).sort(function(a, b){ return c[b] - c[a]; }).slice(0, 80).sort(); }
 function checker(){ var t = 0, d = 0; D.biz.forEach(function(b){ if (b.lead === 'local') { t++; if (b.ws !== 'wait') d++; } }); return { done: d, total: t }; }
-function setting(k, v){ if (k === 'guest_on') D.guestOn = v !== false; else if (k === 'notify') D.notif = Object.assign({ push: false, email: true }, v || {}); else if (k === 'campaign') D.camp = v; }
+function setting(k, v){ if (k === 'guest_on') D.guestOn = v !== false; else if (k === 'notify') D.notif = Object.assign({ push: false, email: true }, v || {}); else if (k === 'campaign') D.camp = v; else if (k === 'vapid_public') D.vapid = v; }
 
 async function loadBiz(say){
   var size = 1000, first = await sb.from('businesses').select(LIGHT, { count: 'exact' }).order('id').range(0, size - 1);
@@ -170,10 +170,9 @@ async function fn(name, body){
 }
 function gmailCompose(b){
   var to = b.email ? b.email.addr : '', biz = b.name, me = first(ME.name);
-  var body = 'Hi ' + biz + ' team,\n\nI’m ' + me + ' with Local Lift Web, a web design and photography studio here on the Northshore. ' +
-    (b.ws === 'none' ? 'I noticed ' + biz + ' doesn’t have a website yet, so I’d like to make you a free homepage mockup. No cost and no obligation.' :
-      'I took a look at your website and had a few quick ideas to help it bring in more customers. I’d be glad to make you a free homepage mockup to show what I mean.') +
-    '\n\nWould you like me to send one over?\n\n' + ME.name + '\n' + FOOTER.join('\n');
+  var body = 'Hi ' + biz + ' team,\n\n' +
+    'I’m ' + me + ' with Local Lift Web here on the Northshore, and ' + (b.ws === 'none' ? 'I noticed ' + biz + ' doesn’t have a website yet.' : 'I had a few ideas to help your website bring in more customers.') + '\n' +
+    'I’d like to make you a free homepage mockup with no cost or obligation, want me to send one over?\n\n' + ME.name + '\n' + FOOTER.join('\n');
   return 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent('Quick idea for ' + biz) + '&body=' + encodeURIComponent(body);
 }
 
@@ -837,8 +836,8 @@ VIEWS.campaign = function(){
   var own = isOwner();
   h += '<div class="card runcard rv" style="--i:2"><div class="eq' + (D.camp.on ? '' : ' off') + '"><i></i><i></i><i></i><i></i></div><div class="grow"><div class="state">' + (D.camp.on ? 'Running' : 'Paused') + '</div><div class="muted small">' + (D.camp.on ? 'New drafts every weekday at 7am · replies tracked live' : 'No new drafts. Replies are still tracked.') + '</div></div>' +
     (own ? '<label class="switch"><input type="checkbox" data-act="camp"' + (D.camp.on ? ' checked' : '') + ' aria-label="Campaign running"><span></span></label>' : '') + '</div>';
-  h += '<div class="g2" style="margin-top:12px"><div class="card rv" style="--i:3"><div class="card-h"><div class="eyebrow">AI writer</div><span class="pill"><b></b><span>On</span></span></div><div class="row" style="flex-wrap:nowrap;gap:1rem"><div class="orb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg></div>' +
-    '<div class="grow"><div class="state" style="font-size:1.25rem">Writing emails</div><div class="muted small">' + D.camp.ai.used + ' of ' + D.camp.ai.cap + ' written today · reads each business website first</div><div class="meter"><i style="--w:' + Math.round(D.camp.ai.used / D.camp.ai.cap * 100) + '"></i></div></div></div></div>' +
+  h += '<div class="g2" style="margin-top:12px"><div class="card rv" style="--i:3"><div class="card-h"><div class="eyebrow">AI writer</div><span class="pill"><b></b><span>' + (D.camp.ai && D.camp.ai.on ? 'On' : 'Off') + '</span></span></div><div class="row" style="flex-wrap:nowrap;gap:1rem"><div class="orb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg></div>' +
+    '<div class="grow"><div class="state" style="font-size:1.25rem">' + (D.camp.ai && D.camp.ai.on ? 'Writing emails' : 'Needs your free key') + '</div><div class="muted small">' + D.camp.ai.used + ' of ' + D.camp.ai.cap + ' written today · reads each business website first</div><div class="meter"><i style="--w:' + Math.round(D.camp.ai.used / D.camp.ai.cap * 100) + '"></i></div></div></div></div>' +
     '<div class="card rv" style="--i:4"><div class="card-h"><div class="eyebrow">Limits</div>' + (own ? '<button class="btn sm ghost" data-act="limits" type="button">Edit</button>' : '') + '</div><div class="qrows" style="margin:0">' +
     [['New emails per day', D.camp.limits.newPerDay], ['Total drafts per day', D.camp.limits.maxPerDay], ['Follow-up 1 after', D.camp.limits.f1 + ' days'], ['Follow-up 2 after', D.camp.limits.f2 + ' days'], ['AI emails per day', D.camp.limits.ai]].map(function(r){ return '<div><span class="muted">' + r[0] + '</span><span class="amt" style="font-size:1.1rem">' + r[1] + '</span></div>'; }).join('') + '</div></div></div>';
   [1, 2, 3].forEach(function(s){
@@ -847,12 +846,12 @@ VIEWS.campaign = function(){
       vs.map(function(v, i){ var learn = v.sent < 50, w = learn ? Math.round(v.sent / 50 * 100) : Math.round(rate(v) / best * 100);
         return '<div class="card ver lift rv" style="--i:' + (6 + i) + '"><div class="sheen"></div><div class="top"><span class="vid">' + v.id + '</span>' + (lead === v && v.positive ? '<span class="leader">Leading</span>' : '') + '<span class="grow"></span></div>' +
           '<div class="offer"><b>Offer</b>' + esc(v.offer) + '</div>' + (v.subject ? '<div class="subj">' + esc(v.subject) + '</div>' : '') +
-          '<div class="vstats"><div><b>' + v.sent + '</b>sent</div><div><b>' + v.replies + '</b>replies</div><div><b>' + (v.sent ? Math.round(v.positive / v.sent * 100) + '%' : '–') + '</b>positive</div><div><b>' + (s === 1 ? 6 : 2) + '</b>in drafts</div></div>' +
+          '<div class="vstats"><div><b>' + v.sent + '</b>sent</div><div><b>' + v.replies + '</b>replies</div><div><b>' + (v.sent ? Math.round(v.positive / v.sent * 100) + '%' : '–') + '</b>positive</div><div><b>' + (v.pending || 0) + '</b>in drafts</div></div>' +
           '<div class="perf' + (learn ? ' learn' : '') + '"><i style="--w:' + Math.max(2, w) + ';--i:' + i + '"></i></div><div class="perfcap">' + (learn ? 'Learning · ' + v.sent + ' of 50 sends before it can win' : lead === v ? 'Best positive rate in this step' : w + '% of the leader') + '</div></div>'; }).join('') + '</div>';
   });
   return h;
 };
-ACT.camp = async function(a){ D.camp.on = a.checked; var r = await sb.from('settings').upsert({ key: 'campaign', value: D.camp }); if (r.error) return toast(niceErr(r.error), true); toast(D.camp.on ? 'Campaign resumed' : 'Campaign paused'); rerender(); };
+ACT.camp = async function(a){ var r = await sb.from('settings').upsert({ key: 'campaign_cmd', value: { paused: !a.checked, at: new Date().toISOString() } }); if (r.error) { a.checked = !a.checked; return toast(niceErr(r.error), true); } D.camp.on = a.checked; toast((a.checked ? 'Campaign resumes' : 'Campaign pauses') + ' within 15 minutes'); rerender(); };
 ACT.limits = ACT.soon = function(){ toast('Edit limits and versions in your Gmail engine dashboard for now.'); };
 ACT.gmailsetup = function(){ toast('In the real app this opens the 2-minute Gmail setup'); };
 
@@ -1082,8 +1081,8 @@ ACT.dorpw = async function(a){ var p = P(a.getAttribute('data-p')), pw = $('rpP'
 VIEWS.controls = function(){
   var h = '<div class="pane-h rv"><div><div class="eyebrow">' + esc(ME.name) + '</div><h1 class="display">Settings</h1></div></div><div class="g2">';
   h += '<div><div class="card rv" style="--i:1"><div class="card-h"><div class="eyebrow">Notifications</div></div>' +
-    '<div class="perm"><div class="t"><b>Phone notifications</b><small>Replies, bookings, deals. Coming in the next update.</small></div><span class="tag dash">Soon</span></div>' +
-    '<div class="perm"><div class="t"><b>Daily email summary</b><small>One short email each morning, once the Gmail engine is linked</small></div><label class="switch"><input type="checkbox" data-act="emsum"' + (D.notif.email ? ' checked' : '') + ' aria-label="Daily email summary"><span></span></label></div></div>' +
+    '<div class="perm"><div class="t"><b>Phone notifications</b><small>Replies, assignments and bookings on this device</small></div><label class="switch"><input type="checkbox" data-act="push" id="pushSw"' + (PUSH.on ? ' checked' : '') + ' aria-label="Phone notifications"><span></span></label></div>' +
+    '<div class="perm"><div class="t"><b>Daily email summary</b><small>' + (D.camp ? 'One short email each morning at 7:15' : 'One short email each morning, once the Gmail engine is linked') + '</small></div><label class="switch"><input type="checkbox" data-act="emsum"' + (D.notif.email ? ' checked' : '') + ' aria-label="Daily email summary"><span></span></label></div></div>' +
     '<div class="card rv" style="--i:2"><div class="card-h"><div class="eyebrow">App</div></div><div class="perm"><div class="t"><b>Install on this device</b><small>Home screen icon, full screen, notifications</small></div><button class="btn sm flame" data-act="install" type="button">How</button></div>' +
     '<div class="perm"><div class="t"><b>Password</b><small>Signed in as ' + esc(ME.email) + '</small></div><button class="btn sm ghost" data-act="soonpw" type="button">Change</button></div></div>';
   if (isOwner()) h += '<div class="card rv" style="--i:3"><div class="card-h"><div class="eyebrow">Guest view</div><label class="switch"><input type="checkbox" data-act="guest"' + (D.guestOn ? ' checked' : '') + ' aria-label="Guest view on"><span></span></label></div><p class="muted small">Anyone with the link sees totals and trends only.</p>' +
@@ -1094,17 +1093,35 @@ VIEWS.controls = function(){
       (function(){ var c = checker(); return [['Database (Supabase)', 'Live updates and logins', '<span class="tag wh">Connected</span>'],
        ['Website checker', fmtN(c.done) + ' of ' + fmtN(c.total) + ' local businesses checked. Runs on its own.', '<span class="tag wh">' + (c.done < c.total ? 'Running' : 'Up to date') + '</span>'],
        ['Gmail engine', 'Writes drafts in localliftwebsm@gmail.com', D.camp ? '<span class="tag wh">Linked</span>' : '<span class="tag dash">Not linked yet</span>'],
-       ['AI writer (Gemini)', 'Writes each first email', D.camp && D.camp.ai ? '<span class="tag wh">On</span>' : '<span class="tag dash">Needs your free key</span>'],
-       ['Phone notifications', 'Push alerts on your phone', '<span class="tag dash">Soon</span>']]; })().map(function(r){ return '<div class="perm"><div class="t"><b>' + r[0] + '</b><small>' + r[1] + '</small></div>' + r[2] + '</div>'; }).join('') + '</div>' +
+       ['AI writer (Gemini)', 'Writes each first email', D.camp && D.camp.ai && D.camp.ai.on ? '<span class="tag wh">On</span>' : '<span class="tag dash">Needs your free key</span>'],
+       ['Phone notifications', 'Turn on per device in Notifications', D.vapid ? '<span class="tag wh">Ready</span>' : '<span class="tag dash">Setting up</span>']]; })().map(function(r){ return '<div class="perm"><div class="t"><b>' + r[0] + '</b><small>' + r[1] + '</small></div>' + r[2] + '</div>'; }).join('') + '</div>' +
       '<div class="card rv" style="--i:5"><div class="card-h"><div class="eyebrow">Business info in emails</div></div><dl class="kv2"><dt>Name</dt><dd>Robert Wallace</dd><dt>Business</dt><dd>Local Lift Web</dd><dt>Phone</dt><dd>(985) 400-7595</dd><dt>Email</dt><dd>localliftweb@gmail.com</dd><dt>Website</dt><dd>localliftwebmarketing.com</dd><dt>Instagram</dt><dd>@localliftweb</dd><dt>Address</dt><dd>586 Jessica Way, Covington, LA 70435 (in every email, as the law requires)</dd></dl></div>' +
       '<div class="card rv" style="--i:6"><div class="card-h"><div class="eyebrow">Data</div></div><div class="perm"><div class="t"><b>Copy all businesses</b><small>As CSV, ready for a spreadsheet</small></div><button class="btn sm ghost" data-act="csv" type="button">Copy CSV</button></div></div></div>';
   }
   return h + '</div>';
 };
-ACT.push = function(a){ if (!a.checked) { D.notif.push = false; toast('Phone notifications off'); return; } a.checked = false;
-  openSheet('<h2>Turn on phone notifications</h2><p class="muted">On iPhone, notifications only work after the app is on your home screen.</p><div class="steps"><div>Install the app (Settings › Install).</div><div>Open it from the home screen icon.</div><div>Tap Allow when it asks to send notifications.</div></div>' +
-    '<div class="row" style="margin-top:1.2rem;flex-wrap:nowrap"><button class="btn ghost" data-act="close" style="flex:1" type="button">Later</button><button class="btn flame" data-act="pushok" style="flex:2" type="button">I’ve installed it</button></div>'); };
-ACT.pushok = function(){ D.notif.push = true; closeAll(); toast('Phone notifications on (the real prompt comes from your phone)'); rerender(); };
+var PUSH = { on: false };
+function standalone(){ return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+function b64u(s){ var p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, function(c){ return c.charCodeAt(0); }); }
+async function pushState(){ try { var r = await navigator.serviceWorker.ready, s = await r.pushManager.getSubscription(); PUSH.on = !!s; } catch (e) { PUSH.on = false; } var sw = $('pushSw'); if (sw) sw.checked = PUSH.on; }
+AFTER.controls = function(){ if ('serviceWorker' in navigator && 'PushManager' in window) pushState(); };
+ACT.push = async function(a){
+  if (!a.checked) { try { var r0 = await navigator.serviceWorker.ready, s0 = await r0.pushManager.getSubscription(); if (s0) { await sb.from('push_subscriptions').delete().eq('endpoint', s0.endpoint); await s0.unsubscribe(); } } catch (e) { } PUSH.on = false; toast('Notifications off on this device'); return; }
+  a.checked = false;
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !standalone()) {
+    openSheet('<h2>Turn on phone notifications</h2><p class="muted">On iPhone, notifications only work from the app on your home screen.</p><div class="steps"><div>In Safari, tap Share, then Add to Home Screen.</div><div>Open LLW from the new home screen icon and sign in.</div><div>Come back to Settings and turn this on, then tap Allow.</div></div><button class="btn ghost block" data-act="close" type="button" style="margin-top:1.2rem">Got it</button>'); return; }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) return toast('This browser can’t show notifications', true);
+  if (!D.vapid) return toast('Notifications are still being set up. Try again in a minute.', true);
+  var perm = await Notification.requestPermission();
+  if (perm !== 'granted') return toast('Notifications are blocked for this site. Allow them in your browser settings.', true);
+  try {
+    var reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(D.vapid) }), j = sub.toJSON();
+    var r2 = await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, profile_id: ME.id, keys: j.keys });
+    if (r2.error) throw r2.error;
+    PUSH.on = true; a.checked = true; toast('Notifications on. Sending a test…');
+    fn('push', { action: 'test' }).catch(function(){ });
+  } catch (e) { toast(niceErr(e), true); }
+};
 ACT.emsum = async function(a){ D.notif.email = a.checked; var r = await sb.from('settings').upsert({ key: 'notify', value: D.notif }); if (r.error) { a.checked = !a.checked; return toast(niceErr(r.error), true); } toast(a.checked ? 'Daily summary on' : 'Daily summary off'); };
 ACT.guest = async function(a){ var r = await sb.from('settings').upsert({ key: 'guest_on', value: a.checked }); if (r.error) { a.checked = !a.checked; return toast(niceErr(r.error), true); } D.guestOn = a.checked; toast(a.checked ? 'Guest view on' : 'Guest view off'); };
 ACT.copyg = function(){ copyText(location.origin + location.pathname.replace(/index\.html$/, '') + '#guest').then(function(ok){ toast(ok ? 'Guest link copied' : 'Could not copy', !ok); }); };
