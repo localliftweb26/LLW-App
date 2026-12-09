@@ -11,7 +11,8 @@ var D = {
   biz: [], idx: {}, TEAM: [], BOOK: [], CLIENTS: [], FEED: [], ALERTS: [], TIME: [], PAYOUTS: [], REV: [], SERIES: [], CATS: [],
   TOWNS: [['Covington', 30.475, -90.100], ['Mandeville', 30.372, -90.066], ['Slidell', 30.288, -89.781], ['Madisonville', 30.408, -90.157], ['Abita Springs', 30.478, -90.038],
     ['Lacombe', 30.322, -89.943], ['Pearl River', 30.376, -89.748], ['Folsom', 30.628, -90.190], ['Bush', 30.598, -89.900]],
-  camp: null, guestOn: true, notif: { push: false, email: true }, READ: {}
+  camp: null, guestOn: true, notif: { push: false, email: true }, READ: {},
+  OUT: [], INBOX: {}, TPL: []
 };
 var NOBIZ = { id: '', name: '', cat: '', town: '', address: '', phone: '', ws: 'wait', lat: 30.4, lon: -90, step: 0 };
 var NOONE = { id: '', name: 'LLW', title: '', role: 'viewer', email: '', perms: {}, towns: [], cats: [], pay: {} };
@@ -42,7 +43,7 @@ function mapPerson(p, rate, old){
   x.id = p.id; x.name = p.name || p.email; x.email = p.email; x.dbRole = p.role; x.status = p.status;
   x.title = p.title || (p.role === 'owner' ? 'Owner' : p.role === 'admin' ? 'Admin' : 'Team member');
   x.role = p.role === 'owner' ? 'owner' : p.role === 'admin' ? 'admin' : any ? 'staff' : 'viewer';
-  x.last = ts(p.last_seen) || ts(p.created_at); x.perms = { work: pr.work ? 1 : 0, outreach: pr.outreach ? 1 : 0, book: pr.book ? 1 : 0, clock: pr.clock ? 1 : 0 };
+  x.last = ts(p.last_seen) || ts(p.created_at); x.perms = { work: pr.work ? 1 : 0, outreach: pr.outreach ? 1 : 0, book: pr.book ? 1 : 0, clock: pr.clock ? 1 : 0, autosend: pr.autosend ? 1 : 0 };
   x.towns = p.towns || []; x.cats = p.cats || [];
   if (rate.profile_id) x.pay = { pct: { on: rate.pct_on ? 1 : 0, v: +rate.pct }, flat: { on: rate.flat_on ? 1 : 0, v: +rate.flat }, book: { on: rate.book_on ? 1 : 0, v: +rate.book }, hour: { on: rate.hour_on ? 1 : 0, v: +rate.hour } };
   else if (!x.pay) x.pay = {};
@@ -96,7 +97,17 @@ async function loadRest(meId){
   D.ALERTS = (r[6].data || []).map(mapNote);
   (r[8].data || []).forEach(function(s){ setting(s.key, s.value); });
   D.PAYOUTS = r[9].data || [];
+  // outbox, sending inboxes, text templates
+  var r2 = await Promise.all([sb.from('inboxes').select('*'), sb.from('outbox').select('*').in('status', ['review', 'approved', 'sending']).order('created_at', { ascending: false }).limit(600),
+    sb.from('outbox').select('*').gte('created_at', new Date(Date.now() - 14 * 864e5).toISOString()).order('created_at', { ascending: false }).limit(600), sb.from('text_templates').select('*').order('sort')]);
+  r2.forEach(function(x){ if (x.error) console.warn(x.error.message); });
+  D.INBOX = {}; (r2[0].data || []).forEach(function(x){ D.INBOX[x.profile_id] = mapInbox(x); });
+  var seenOut = {}; D.OUT = (r2[1].data || []).concat(r2[2].data || []).filter(function(x){ if (seenOut[x.id]) return false; seenOut[x.id] = 1; return true; }).map(function(x){ return mapOut(x); });
+  D.TPL = r2[3].data || [];
 }
+function mapInbox(x, o){ o = o || {}; o.pid = x.profile_id; o.email = x.email; o.status = x.status; o.auto = !!x.auto; o.warm = x.warm_start ? Date.parse(x.warm_start + 'T12:00:00') : null; o.seen = ts(x.last_seen); return o; }
+function mapOut(r, o){ o = o || {}; o.id = r.id; o.biz = r.business_id; o.sender = r.sender; o.to = r.to_email; o.subject = r.subject; o.body = r.body; o.step = r.step; o.status = r.status;
+  o.edited = !!r.edited; o.error = r.error || ''; o.at = ts(r.created_at); o.sentAt = ts(r.sent_at); return o; }
 
 /* ---------- real time ---------- */
 var SOON = null, DIRTY = false;
@@ -129,6 +140,16 @@ function live(){
   ch.on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, function(p){
     D.CLIENTS = D.CLIENTS.filter(function(c){ return c.id !== (p.new && p.new.id || p.old.id); });
     if (p.eventType !== 'DELETE') D.CLIENTS.unshift(mapClient(p.new)); buildRev(); soon();
+  });
+  ch.on('postgres_changes', { event: '*', schema: 'public', table: 'outbox' }, function(p){
+    if (p.eventType === 'DELETE') D.OUT = D.OUT.filter(function(o){ return o.id !== p.old.id; });
+    else { var o = byId(D.OUT, p.new.id); if (o) mapOut(p.new, o); else D.OUT.unshift(mapOut(p.new)); }
+    soon();
+  });
+  ch.on('postgres_changes', { event: '*', schema: 'public', table: 'inboxes' }, function(p){ if (p.new && p.new.profile_id) { D.INBOX[p.new.profile_id] = mapInbox(p.new, D.INBOX[p.new.profile_id]); soon(); } });
+  ch.on('postgres_changes', { event: '*', schema: 'public', table: 'text_templates' }, function(p){
+    if (p.eventType === 'DELETE') D.TPL = D.TPL.filter(function(x){ return x.id !== p.old.id; });
+    else D.TPL = D.TPL.filter(function(x){ return x.id !== p.new.id; }).concat([p.new]).sort(function(x, y){ return x.sort - y.sort; });
   });
   ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, function(p){
     var a = mapNote(p.new); if (D.ALERTS.some(function(x){ return x.id === a.id; })) return;

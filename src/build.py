@@ -467,6 +467,43 @@ css_extra = """
 .clsub input{ width:18px; height:18px; accent-color:var(--flame); margin:0; }
 """
 
+# ---------------- outbox, sending inboxes, texts ----------------
+rp("{ grp: 'Work' }, { v: 'campaign'", "{ grp: 'Work' }, { v: 'outbox', label: 'Outbox', ic: 'send', desk: true, mail: true, count: function(){ return outCount(); } }, { v: 'campaign'")
+rp("    var c = n.count && unread() ? '<span class=\"count\">' + unread() + '</span>' : '';",
+   "    var cn = typeof n.count === 'function' ? n.count() : n.count ? unread() : 0, c = cn ? '<span class=\"count\">' + cn + '</span>' : '';")
+rp("    if (n.money && !seesMoney()) return;", "    if (n.money && !seesMoney()) return;\n    if (n.mail && !hasOutbox()) return;")
+rp("var more = ['campaign', 'calendar', 'clients', 'team', 'payouts', 'controls'].indexOf(view) >= 0;", "var more = ['outbox', 'campaign', 'calendar', 'clients', 'team', 'payouts', 'controls'].indexOf(view) >= 0;")
+rp("var items = [['campaign', 'Campaign', 'sliders'], ['calendar', 'Calendar', 'cal']].concat(",
+   "var items = (hasOutbox() ? [['outbox', 'Outbox' + (outCount() ? ' · ' + outCount() : ''), 'send']] : []).concat([['campaign', 'Campaign', 'sliders'], ['calendar', 'Calendar', 'cal']]).concat(")
+rp("if (v === 'team') return isOwner(); return true; }", "if (v === 'team') return isOwner(); if (v === 'outbox') return hasOutbox(); return true; }")
+rp("mini('Drafts ready', D.camp ? D.camp.drafts || 0 : 0, '', D.camp ? '<a href=\"#\" data-act=\"gmail\">Open Gmail drafts →</a>' : 'Gmail engine not linked yet', 5)",
+   "mini('Emails to review', outCount(), '', '<a href=\"#outbox\" data-act=\"goout\">Open Outbox →</a>', 5)")
+rp("['clock', 'Hourly time clock', 'Clock in and out; hours feed their pay']];", "['clock', 'Hourly time clock', 'Clock in and out; hours feed their pay'], ['autosend', 'Automatic sending', 'Their emails go out without review']];")
+rp("['work', 'outreach', 'book', 'clock'].forEach(function(x){ out[x] = x === k ? a.checked : !!p.perms[x]; });", "['work', 'outreach', 'book', 'clock', 'autosend'].forEach(function(x){ out[x] = x === k ? a.checked : !!p.perms[x]; });")
+rp("({ work: 'Leads', outreach: 'Outreach', book: 'Booking', clock: 'Hourly' })[x[0]] + '</span>'; }).join('');",
+   "({ work: 'Leads', outreach: 'Outreach', book: 'Booking', clock: 'Hourly', autosend: 'Auto email' })[x[0]] + '</span>'; }).join('') + inboxTag(p);")
+rp("  if (isOwner()) h += '<div class=\"card rv\" style=\"--i:3\"><div class=\"card-h\"><div class=\"eyebrow\">Guest view</div>",
+   "  h += inboxCard();\n  if (isOwner()) h += '<div class=\"card rv\" style=\"--i:3\"><div class=\"card-h\"><div class=\"eyebrow\">Guest view</div>")
+rp("      '<div class=\"card rv\" style=\"--i:6\"><div class=\"card-h\"><div class=\"eyebrow\">Data</div>", "      textsCard() + '<div class=\"card rv\" style=\"--i:6\"><div class=\"card-h\"><div class=\"eyebrow\">Data</div>")
+rp("['Gmail engine', 'Writes drafts in localliftwebsm@gmail.com',", "['Gmail engine', 'Writes every email; sends yours from localliftwebsm@gmail.com',")
+rp("data-act=\"classify\" data-id=\"' + b.id + '\" type=\"button\">Classify lead</button>';\n",
+   "data-act=\"classify\" data-id=\"' + b.id + '\" type=\"button\">Classify lead</button>';\n  if (b.phone && ROLE !== 'viewer' && ROLE !== 'guest') acts += '<button class=\"btn sm ghost\" data-act=\"texts\" data-id=\"' + b.id + '\" type=\"button\">Text</button>';\n")
+a3 += rd(A + 'src/mail.js')
+css_extra += """
+.obrow{ padding:1rem 0; border-bottom:1px solid var(--line); }
+.obrow:first-child{ padding-top:.2rem; }
+.obrow:last-child{ border-bottom:0; padding-bottom:.2rem; }
+.obtop{ display:flex; flex-wrap:wrap; gap:.15rem .7rem; align-items:baseline; }
+.obsub{ margin-top:.4rem; font-weight:600; }
+.obbody{ margin-top:.25rem; color:var(--dim); font-size:.88rem; line-height:1.5; white-space:pre-line; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
+.paircode{ font-family:var(--bebas); font-size:3.2rem; letter-spacing:.2em; text-align:center; color:var(--flame); margin:1.2rem 0 .1rem; }
+.steps{ margin:1rem 0 1.2rem; padding-left:1.2rem; display:flex; flex-direction:column; gap:.55rem; color:var(--dim); font-size:.92rem; line-height:1.45; }
+.steps b{ color:var(--text); } .steps a{ color:var(--ember); }
+a.clopt{ text-decoration:none; }
+.clopt small{ word-break:break-word; }
+button.tag{ font:inherit; }
+"""
+
 # ---------------- css ----------------
 b64 = rd('/home/claude/llw/logo-white-112.b64').strip()
 css = (rd(P + 'base.css') + rd(P + 'app.css')).replace('__LOGO__', b64) + """
