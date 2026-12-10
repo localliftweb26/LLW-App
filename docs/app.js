@@ -2006,3 +2006,284 @@ ACT.tpldel = function(a){
 
 ACT.lfgo = function(a, e){ if (e) e.preventDefault(); var f = a.getAttribute('data-f'); if (f === 'followup') LV.tab = 'followup'; else { LV.tab = 'working'; LV.f = f; } go('leads'); };
 ACT.goout = function(a, e){ if (e) e.preventDefault(); IV.tab = 'send'; go('inbox'); };
+
+/* ============================== Liftopedia: learn how LLW helps ==============================
+   Civilopedia-style: categories, entries with a big picture, "think of it like", quick facts and links,
+   plus short picture courses with a tiny quiz. Kid-simple words. It explains WHY, never HOW we do the work. */
+var A_ = { o: '#FF6600', e: '#FF8A3D', w: '#FFFFFF', d: '#2A2420', t: 'rgba(255,102,0,.18)', g: 'rgba(255,255,255,.16)' };
+var ART = {
+  book: '<path d="M60 26c-12-8-28-9-42-4v52c14-5 30-4 42 4 12-8 28-9 42-4V22c-14-5-30-4-42 4z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path d="M60 26v52" stroke="#fff" stroke-width="2.4"/><path class="pg" d="M60 26c10-6 22-7 34-4v48c-12-3-24-2-34 4z" fill="#FF6600"/><path d="M26 36h22M26 44h22M26 52h16" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".7"/><g class="spk" fill="#FF8A3D"><path d="M98 10l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M14 12l1.5 3.5L19 17l-3.5 1.5L14 22l-1.5-3.5L9 17l3.5-1.5z"/></g>',
+  shop: '<path d="M16 82h88" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".5"/><rect x="22" y="34" width="76" height="48" rx="4" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M18 34h84l-7-16H25z" fill="#FF6600"/><path d="M40 18l-3 16M60 18v16M80 18l3 16" stroke="#fff" stroke-width="3" opacity=".85"/><rect x="51" y="54" width="18" height="28" rx="2" fill="#FF8A3D"/><circle cx="65" cy="69" r="1.6" fill="#0B0A09"/><rect x="28" y="44" width="16" height="14" rx="2" fill="rgba(255,255,255,.16)" stroke="#fff" stroke-width="1.8"/><rect x="76" y="44" width="16" height="14" rx="2" fill="rgba(255,255,255,.16)" stroke="#fff" stroke-width="1.8"/><rect x="51" y="41" width="18" height="8" rx="2" fill="#fff"/><path d="M54 45h12" stroke="#FF6600" stroke-width="2" stroke-linecap="round"/>',
+  site: '<rect x="14" y="12" width="92" height="66" rx="8" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M14 26h92" stroke="#fff" stroke-width="2.4"/><circle cx="22" cy="19" r="2" fill="#FF6600"/><circle cx="29" cy="19" r="2" fill="#fff"/><rect class="pulse" x="22" y="33" width="76" height="18" rx="4" fill="#FF6600"/><path d="M28 40h30M28 45h20" stroke="#0B0A09" stroke-width="2.4" stroke-linecap="round"/><rect x="22" y="56" width="22" height="15" rx="3" fill="rgba(255,255,255,.18)"/><rect x="49" y="56" width="22" height="15" rx="3" fill="rgba(255,255,255,.18)"/><rect x="76" y="56" width="22" height="15" rx="3" fill="rgba(255,255,255,.18)"/>',
+  spiff: '<rect x="14" y="14" width="64" height="50" rx="6" fill="#2A2420" stroke="#fff" stroke-width="2" opacity=".45"/><path d="M14 25h64" stroke="#fff" stroke-width="2" opacity=".45"/><path d="M22 34h30M22 41h40M22 48h24" stroke="#fff" stroke-width="2" opacity=".35" stroke-linecap="round"/><rect x="44" y="28" width="64" height="52" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M44 40h64" stroke="#fff" stroke-width="2.4"/><rect x="51" y="46" width="50" height="14" rx="3" fill="#FF6600"/><rect x="51" y="64" width="23" height="10" rx="2" fill="rgba(255,255,255,.2)"/><rect x="78" y="64" width="23" height="10" rx="2" fill="rgba(255,255,255,.2)"/><g class="spk" fill="#FF8A3D"><path d="M106 18l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M38 70l1.5 3.5 3.5 1.5-3.5 1.5L38 80l-1.5-3.5L33 75l3.5-1.5z"/></g>',
+  peek: '<rect x="20" y="20" width="80" height="56" rx="8" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M20 32h80" stroke="#fff" stroke-width="2.4"/><rect x="28" y="40" width="64" height="14" rx="3" fill="#FF6600"/><path d="M28 62h40M28 68h26" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".6"/><g class="float"><circle cx="86" cy="62" r="13" fill="#0B0A09" stroke="#FF8A3D" stroke-width="3"/><path d="M95 71l10 10" stroke="#FF8A3D" stroke-width="4" stroke-linecap="round"/><path d="M80 62q6-6 12 0q-6 6-12 0z" fill="#fff"/><circle cx="86" cy="62" r="2" fill="#0B0A09"/></g>',
+  address: '<rect x="57" y="34" width="6" height="50" rx="2" fill="#fff"/><path d="M20 20h66l12 10-12 10H20z" fill="#FF6600"/><text x="54" y="34" font-size="12" font-weight="700" fill="#0B0A09" text-anchor="middle" font-family="Sora,sans-serif">www.</text><path d="M78 56h22l-6 6 6 6H78z" fill="#fff"/><path d="M44 84h32" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".5"/>',
+  host: '<path class="float" d="M30 52a14 14 0 0 1 4-27 20 20 0 0 1 38-4 16 16 0 0 1 18 31z" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="2.2"/><path d="M44 60l16-14 16 14v22H44z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><rect class="glow" x="54" y="64" width="12" height="10" rx="1.5" fill="#FF8A3D"/><path d="M92 54l-8 14h7l-4 12 11-16h-7l4-10z" fill="#FF6600"/>',
+  addons: '<rect x="12" y="20" width="62" height="52" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M12 31h62" stroke="#fff" stroke-width="2.4"/><path d="M20 40h30M20 47h40M20 54h22" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".55"/><g class="pop1"><rect x="80" y="12" width="26" height="22" rx="5" fill="#FF6600"/><circle cx="87" cy="20" r="3" fill="#0B0A09"/><path d="M82 32l7-6 5 4 4-3 8 5" stroke="#0B0A09" stroke-width="2" fill="none"/></g><g class="pop2"><rect x="80" y="38" width="26" height="20" rx="5" fill="#fff"/><path d="M85 45h16M85 51h10" stroke="#0B0A09" stroke-width="2.2" stroke-linecap="round"/></g><g class="pop3"><rect x="80" y="62" width="26" height="22" rx="5" fill="#FF8A3D"/><path d="M80 69h26" stroke="#0B0A09" stroke-width="2"/><path d="M88 76l3 3 6-6" stroke="#0B0A09" stroke-width="2.2" fill="none" stroke-linecap="round"/></g>',
+  camera: '<rect x="18" y="30" width="84" height="50" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M40 30l6-10h28l6 10" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><circle cx="60" cy="55" r="17" fill="#0B0A09" stroke="#fff" stroke-width="2.4"/><circle cx="60" cy="55" r="9" fill="#FF6600"/><circle cx="56" cy="51" r="3" fill="#fff" opacity=".8"/><rect x="86" y="37" width="9" height="6" rx="2" fill="#FF8A3D"/><g class="flash" stroke="#FF8A3D" stroke-width="2.6" stroke-linecap="round"><path d="M104 18l6-6M108 28h8M96 12V4"/></g>',
+  video: '<rect x="36" y="8" width="48" height="76" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><rect x="41" y="17" width="38" height="56" rx="4" fill="#FF6600"/><path class="pulse" d="M54 36v20l17-10z" fill="#fff"/><g fill="#fff" opacity=".85"><rect x="6" y="28" width="22" height="36" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M10 34h4M10 42h4M10 50h4M10 58h4"/></g><g class="spk" fill="#FF8A3D"><path d="M100 22l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>',
+  social: '<rect x="38" y="10" width="44" height="74" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><rect x="43" y="19" width="34" height="34" rx="4" fill="rgba(255,255,255,.16)"/><circle cx="54" cy="30" r="5" fill="#FF8A3D"/><path d="M43 50l10-8 8 6 6-4 10 6" stroke="#fff" stroke-width="2" fill="none"/><path d="M45 60h20M45 66h28" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".6"/><g class="hearts" fill="#FF6600"><path class="h1" d="M94 40c-4-6-12-2-8 4l8 8 8-8c4-6-4-10-8-4z"/><path class="h2" d="M24 30c-3-4-9-1-6 3l6 6 6-6c3-4-3-7-6-3z"/><path class="h3" d="M100 18c-2.5-3.5-7.5-1-5 2.5l5 5 5-5c2.5-3.5-2.5-6-5-2.5z"/></g>',
+  google: '<path d="M10 30l30-10 40 10 30-10v52l-30 10-40-10-30 10z" fill="#2A2420" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M40 20v52M80 30v52" stroke="#fff" stroke-width="1.6" opacity=".4"/><path d="M14 50q24-10 44 4t48-6" stroke="#FF8A3D" stroke-width="2" fill="none" opacity=".6" stroke-dasharray="3 4"/><g class="bounce"><path d="M60 64s-16-16-16-27a16 16 0 0 1 32 0c0 11-16 27-16 27z" fill="#FF6600"/><circle cx="60" cy="37" r="6.5" fill="#fff"/></g>',
+  stars: '<path d="M22 16h76a8 8 0 0 1 8 8v20a8 8 0 0 1-8 8H58l-10 10V52H22a8 8 0 0 1-8-8V24a8 8 0 0 1 8-8z" fill="#2A2420" stroke="#fff" stroke-width="2.2"/><path d="M28 30h48M28 38h32" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".6"/><g fill="#FF6600"><path d="M18 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L8.5 77l6.5-1z"/><path d="M41 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L31.5 77l6.5-1z"/><path d="M64 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L54.5 77l6.5-1z"/><path d="M87 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L77.5 77l6.5-1z"/></g><path class="pulse" d="M110 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5-4.8-4.5 6.5-1z" fill="#fff"/>',
+  robot: '<path d="M60 10v10" stroke="#fff" stroke-width="2.4"/><circle class="glow" cx="60" cy="9" r="4" fill="#FF6600"/><rect x="36" y="20" width="48" height="34" rx="10" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><circle class="blink" cx="50" cy="36" r="5" fill="#FF8A3D"/><circle class="blink" cx="70" cy="36" r="5" fill="#FF8A3D"/><path d="M52 46q8 5 16 0" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/><rect x="42" y="58" width="36" height="26" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M78 66l14-6" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><g class="float"><rect x="90" y="48" width="22" height="16" rx="3" fill="#FF6600"/><path d="M90 50l11 8 11-8" stroke="#0B0A09" stroke-width="2" fill="none"/></g>',
+  brand: '<path d="M38 20l12-8h20l12 8 14 14-10 10-6-6v44H40V38l-6 6-10-10z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><circle cx="60" cy="46" r="11" fill="#FF6600"/><path d="M55 46h10M60 41v10" stroke="#0B0A09" stroke-width="2.6" stroke-linecap="round"/><g class="float"><circle cx="100" cy="66" r="7" fill="#FF6600"/><circle cx="104" cy="80" r="6" fill="#fff"/><circle cx="16" cy="74" r="7" fill="#FF8A3D"/></g>',
+  search: '<rect x="30" y="8" width="44" height="74" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M38 22h28" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".6"/><g class="float"><circle cx="76" cy="50" r="18" fill="rgba(11,10,9,.85)" stroke="#FF6600" stroke-width="4"/><path d="M89 63l14 14" stroke="#FF6600" stroke-width="6" stroke-linecap="round"/><path d="M76 59s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z" fill="#fff"/></g>',
+  sad: '<path d="M16 82h88" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".4"/><rect x="26" y="34" width="68" height="48" rx="4" fill="#2A2420" stroke="#fff" stroke-width="2.2" opacity=".7"/><path d="M22 34h76l-6-14H28z" fill="#5A524B"/><rect x="50" y="54" width="20" height="28" rx="2" fill="#3B342F"/><path d="M38 46l8 8M46 46l-8 8M74 46l8 8M82 46l-8 8" stroke="#fff" stroke-width="2" opacity=".5"/><g class="bounce"><circle cx="96" cy="20" r="13" fill="#FF6600"/><text x="96" y="26" font-size="17" font-weight="800" fill="#0B0A09" text-anchor="middle" font-family="Sora,sans-serif">?</text></g>',
+  grow: '<path d="M38 64h44l-6 20H44z" fill="#FF6600"/><path d="M60 64V36" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path class="leafL" d="M60 48c-10 0-16-6-17-14 9 0 16 5 17 14z" fill="#FF8A3D"/><path class="leafR" d="M60 40c8-1 14-7 14-15-8 1-14 6-14 15z" fill="#FF8A3D"/><g class="rise"><path d="M92 50V14" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M84 22l8-8 8 8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>',
+  clock: '<circle cx="54" cy="48" r="32" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M54 48V28M54 48l14 8" stroke="#FF6600" stroke-width="3.4" stroke-linecap="round"/><circle cx="54" cy="48" r="3" fill="#fff"/><path class="glow" d="M100 18a12 12 0 1 0 8 20 10 10 0 1 1-8-20z" fill="#FF8A3D"/><g class="spk" fill="#fff"><circle cx="92" cy="50" r="1.6"/><circle cx="108" cy="56" r="1.2"/></g>',
+  heart: '<path class="beat" d="M60 80S22 58 22 34a18 18 0 0 1 38-6 18 18 0 0 1 38 6c0 24-38 46-38 46z" fill="#FF6600"/><path d="M40 34a8 8 0 0 1 8-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".8"/><g class="spk" fill="#FF8A3D"><path d="M104 12l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M14 58l1.5 3.5L19 63l-3.5 1.5L14 68l-1.5-3.5L9 63l3.5-1.5z"/></g>',
+  phone: '<rect x="40" y="10" width="40" height="72" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M53 44l5 5 10-10" stroke="#FF6600" stroke-width="3" fill="none"/><circle cx="60" cy="72" r="3" fill="#fff"/><g class="ring" stroke="#FF8A3D" stroke-width="2.6" fill="none" stroke-linecap="round"><path d="M88 30a14 14 0 0 1 0 20"/><path d="M95 24a24 24 0 0 1 0 32"/><path d="M32 30a14 14 0 0 0 0 20"/><path d="M25 24a24 24 0 0 0 0 32"/></g>',
+  calendar: '<rect x="20" y="18" width="80" height="64" rx="8" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M20 34h80" stroke="#fff" stroke-width="2.4"/><path d="M40 12v12M80 12v12" stroke="#fff" stroke-width="3" stroke-linecap="round"/><g fill="rgba(255,255,255,.2)"><rect x="30" y="42" width="12" height="10" rx="2"/><rect x="54" y="42" width="12" height="10" rx="2"/><rect x="30" y="60" width="12" height="10" rx="2"/><rect x="54" y="60" width="12" height="10" rx="2"/></g><g class="pop1"><rect x="76" y="56" width="16" height="16" rx="3" fill="#FF6600"/><path d="M79 64l3 3 7-7" stroke="#0B0A09" stroke-width="2.4" fill="none" stroke-linecap="round"/></g>',
+  trophy: '<path d="M42 14h36v20a18 18 0 0 1-36 0z" fill="#FF6600"/><path d="M42 20H30a10 10 0 0 0 12 14M78 20h12a10 10 0 0 1-12 14" stroke="#FF6600" stroke-width="4" fill="none"/><path d="M60 52v14" stroke="#fff" stroke-width="5"/><rect x="44" y="66" width="32" height="10" rx="3" fill="#fff"/><path d="M60 22l2.6 5.2 5.7.8-4.1 4 1 5.6-5.2-2.7-5.2 2.7 1-5.6-4.1-4 5.7-.8z" fill="#0B0A09"/><g class="spk" fill="#FF8A3D"><path d="M100 14l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M18 50l1.5 3.5L23 55l-3.5 1.5L18 60l-1.5-3.5L13 55l3.5-1.5z"/></g>',
+  people: '<circle cx="36" cy="36" r="11" fill="#fff"/><path d="M16 78a20 20 0 0 1 40 0z" fill="#fff"/><circle cx="84" cy="36" r="11" fill="#FF8A3D"/><path d="M64 78a20 20 0 0 1 40 0z" fill="#FF8A3D"/><circle class="bounce" cx="60" cy="30" r="13" fill="#FF6600"/><path d="M36 80a24 24 0 0 1 48 0z" fill="#FF6600"/>',
+  mega: '<path d="M24 40h14l38-20v52L38 52H24z" fill="#FF6600" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M30 52l6 22h10l-4-22" fill="#2A2420" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><g class="ring" stroke="#FF8A3D" stroke-width="2.6" fill="none" stroke-linecap="round"><path d="M86 36a14 14 0 0 1 0 20"/><path d="M94 28a26 26 0 0 1 0 36"/></g>',
+  money: '<rect x="16" y="28" width="72" height="42" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><circle cx="52" cy="49" r="11" fill="#FF6600"/><text x="52" y="54" font-size="14" font-weight="800" fill="#0B0A09" text-anchor="middle" font-family="Sora,sans-serif">$</text><g class="rise"><circle cx="98" cy="62" r="10" fill="#FF8A3D"/><circle cx="104" cy="40" r="8" fill="#fff"/><circle cx="96" cy="22" r="6" fill="#FF6600"/></g>',
+  chat: '<path d="M14 18h60a8 8 0 0 1 8 8v20a8 8 0 0 1-8 8H40l-12 10V54H14a8 8 0 0 1-8-8V26a8 8 0 0 1 8-8z" fill="#FF6600"/><path d="M20 32h40M20 40h26" stroke="#0B0A09" stroke-width="2.6" stroke-linecap="round"/><path d="M106 40H58a8 8 0 0 0-8 8v16a8 8 0 0 0 8 8h22l10 8v-8h16a8 8 0 0 0 8-8V48a8 8 0 0 0-8-8z" fill="#2A2420" stroke="#fff" stroke-width="2.2"/><path d="M62 54h34M62 62h22" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>',
+  food: '<path d="M18 50h84a42 30 0 0 1-84 0z" fill="#FF6600"/><path d="M14 50h92" stroke="#fff" stroke-width="3" stroke-linecap="round"/><g class="steam" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".7"><path d="M44 40q-6-8 0-16t0-16"/><path d="M60 40q-6-8 0-16t0-16"/><path d="M76 40q-6-8 0-16t0-16"/></g>',
+  salon: '<circle cx="38" cy="66" r="12" fill="none" stroke="#fff" stroke-width="3"/><circle cx="82" cy="66" r="12" fill="none" stroke="#fff" stroke-width="3"/><path d="M46 57l38-46M74 57L36 11" stroke="#FF6600" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="36" r="3.4" fill="#fff"/><g class="spk" fill="#FF8A3D"><path d="M100 28l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>',
+  tools: '<path d="M30 80l38-38" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path d="M62 30l16-16 16 16-10 4-10 10z" fill="#FF6600"/><path d="M70 36l18 18" stroke="#2A2420" stroke-width="2"/><path d="M86 66l14 14M82 70l8-8" stroke="#FF8A3D" stroke-width="5" stroke-linecap="round"/>',
+  car: '<path d="M14 62v-10l12-18h52l14 18h8a6 6 0 0 1 6 6v4z" fill="#FF6600"/><path d="M32 38h20v14H24zM58 38h18l10 14H58z" fill="#2A2420"/><circle cx="34" cy="64" r="9" fill="#0B0A09" stroke="#fff" stroke-width="3"/><circle cx="86" cy="64" r="9" fill="#0B0A09" stroke="#fff" stroke-width="3"/><path class="dash" d="M4 76h112" stroke="#fff" stroke-width="2.4" stroke-dasharray="10 8" opacity=".5"/>',
+  gym: '<rect x="22" y="30" width="10" height="34" rx="3" fill="#FF6600"/><rect x="88" y="30" width="10" height="34" rx="3" fill="#FF6600"/><rect x="12" y="38" width="10" height="18" rx="3" fill="#fff"/><rect x="98" y="38" width="10" height="18" rx="3" fill="#fff"/><rect x="32" y="44" width="56" height="6" rx="3" fill="#fff"/><g class="spk" fill="#FF8A3D"><path d="M60 14l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>',
+  bag: '<path d="M26 34h68l-6 48H32z" fill="#FF6600"/><path d="M44 40V28a16 16 0 0 1 32 0v12" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round"/><path class="beat" d="M60 70s-11-7-11-14a6 6 0 0 1 11-3 6 6 0 0 1 11 3c0 7-11 14-11 14z" fill="#fff"/>',
+  shield: '<path d="M60 10l38 14v22c0 20-16 34-38 40-22-6-38-20-38-40V24z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path class="pop1" d="M44 48l11 11 22-22" stroke="#FF6600" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  oops: '<path d="M60 12l46 72H14z" fill="#FF6600" stroke-linejoin="round"/><path d="M60 38v22" stroke="#0B0A09" stroke-width="6" stroke-linecap="round"/><circle cx="60" cy="71" r="4" fill="#0B0A09"/>'
+};
+function art(k, cls){ return '<svg class="lpa ' + (cls || '') + '" viewBox="0 0 120 90" aria-hidden="true">' + (ART[k] || ART.book) + '</svg>'; }
+
+/* ---------- what we teach ---------- */
+var LPS = [
+  { id: 'website', name: 'Website', art: 'site', one: 'A website is a business’s home on the internet.', like: 'Think of it like a shop you can visit from your couch.',
+    need: [['search', 'People look on their phones before they go anywhere.'], ['clock', 'A website stays open all day and all night, even while the owner sleeps.'], ['heart', 'It shows people the business is real and ready to help.']],
+    why: 'To help new people find the business, like it, and reach out.',
+    fix: ['People can’t find the business online', 'People think the business closed', 'The owner answers the same questions all day'],
+    oops: ['An old website can make a shop look closed', 'A slow or broken website makes people leave fast', 'It needs care, like a garden'],
+    helps: 'Getting found', best: 'Every local business', links: ['domain', 'hosting', 'photos', 'google'] },
+  { id: 'preview', name: 'Free Preview', art: 'peek', one: 'A free peek at what a business’s new website could look like.', like: 'Think of it like trying on shoes before you buy them.',
+    need: [['heart', 'Owners like to see something real before they decide.'], ['clock', 'Busy owners don’t have time to imagine it.'], ['grow', 'Seeing it makes the idea feel easy and exciting.']],
+    why: 'To let owners see their new website first, so saying yes feels safe.',
+    fix: ['“I can’t picture it”', '“I’m not sure it’s worth it”', 'Owners who were burned before'],
+    oops: ['Some owners think a free thing is a trick', 'A preview is not the finished website yet', 'It needs the owner’s real info and photos to finish'],
+    helps: 'Saying yes', best: 'Businesses with no website or an old one', links: ['website', 'refresh'] },
+  { id: 'refresh', name: 'Website Spiff Up', art: 'spiff', one: 'A spiff up makes an old website look new and work better.', like: 'Think of it like a fresh coat of paint and a new sign.',
+    need: [['sad', 'Old websites look like dusty old signs.'], ['phone', 'Old websites look tiny and hard to use on phones.'], ['heart', 'First looks matter a lot.']],
+    why: 'To make a tired website look fresh so people trust it again.',
+    fix: ['Looks old', 'Hard to use on a phone', 'Missing hours, prices or photos'],
+    oops: ['Owners may love their old site and feel nervous about change', 'Changing everything at once can confuse regulars', 'It shines most with good new photos'],
+    helps: 'Looking trustworthy', best: 'Businesses with an old website', links: ['website', 'photos', 'brand'] },
+  { id: 'domain', name: 'Web Address', art: 'address', one: 'A web address is the name people type to visit a website.', like: 'Think of it like a house address. No address, no visitors.',
+    need: [['search', 'People need a name they can type or tap.'], ['heart', 'A short, easy name is easy to remember.'], ['shield', 'Owning the name keeps someone else from taking it.']],
+    why: 'To give the website a name people can find and remember.',
+    fix: ['Long, messy links nobody remembers', 'Looking less official', 'Someone else grabbing the name'],
+    oops: ['If it is not renewed, the website disappears', 'The name you want might be taken', 'Hard to move if nobody knows the login'],
+    helps: 'Being found', best: 'Every website', links: ['website', 'hosting'] },
+  { id: 'hosting', name: 'Hosting and Care', art: 'host', one: 'Hosting keeps a website turned on. Care keeps it healthy.', like: 'Think of it like keeping the lights on and the floors clean.',
+    need: [['host', 'A website needs a place to live online.'], ['shield', 'Things online need checkups and fixes.'], ['clock', 'Busy owners don’t have time for computer chores.']],
+    why: 'So the website is always on, safe, and up to date.',
+    fix: ['Website going down', 'Old hours or prices staying up', 'Worrying about breaking something'],
+    oops: ['If it stops, the website goes dark', 'Updates take a little time each month', 'Cheap hosting can be slow'],
+    helps: 'Staying open online', best: 'Every website', links: ['website', 'domain', 'addons'] },
+  { id: 'addons', name: 'Website Add-ons', art: 'addons', one: 'Extra parts for a website, like a photo wall, a question form, or a booking button.', like: 'Think of it like adding a mailbox and a door bell to a house.',
+    need: [['camera', 'People want to see the work in pictures.'], ['chat', 'People like asking questions with a simple form.'], ['calendar', 'Booking online is easier than calling.']],
+    why: 'To let customers do more on the website by themselves.',
+    fix: ['Missed calls for simple bookings', 'No place to show off work', 'Messages getting lost'],
+    oops: ['Too many extras can make a website messy', 'Forms need someone to answer them fast', 'Booking only works if the calendar is kept up to date'],
+    helps: 'Making it easy to buy', best: 'Salons, contractors, coaches', links: ['website', 'robots'] },
+  { id: 'photos', name: 'Photography', art: 'camera', one: 'Beautiful pictures of the business, the food, the work and the people.', like: 'Think of it like a window people can peek through from far away.',
+    need: [['heart', 'People decide with their eyes first.'], ['shield', 'Real photos build more trust than fake ones.'], ['social', 'Good pictures make posts and websites shine.']],
+    why: 'To show the real business at its very best.',
+    fix: ['Dark, blurry phone pictures', 'Fake stock photos', 'Nothing good to post'],
+    oops: ['Photos get old when the menu or shop changes', 'Bad light or a messy room can spoil a photo', 'Owners need to pick a good time for the shoot'],
+    helps: 'Looking great', best: 'Restaurants, salons, shops, auto', links: ['video', 'social', 'website'] },
+  { id: 'video', name: 'Promo Videos', art: 'video', one: 'Short little movies that make people want to visit.', like: 'Think of it like a movie trailer for the business.',
+    need: [['social', 'Videos catch eyes while people scroll.'], ['heart', 'Moving pictures show how a place feels.'], ['people', 'Fun videos get shared with friends.']],
+    why: 'To grab attention fast and show what makes the place special.',
+    fix: ['People scroll right past still pictures', 'The vibe is hard to explain in words', 'Nothing fun to share'],
+    oops: ['A video has to grab people in the first second', 'Music and timing have to feel right', 'Old videos stop working over time'],
+    helps: 'Getting noticed', best: 'Restaurants, salons, gyms', links: ['photos', 'social'] },
+  { id: 'social', name: 'Social Media Care', art: 'social', one: 'Posting pictures and videos for a business on Instagram, so neighbors see it.', like: 'Think of it like the town square where everybody hangs out.',
+    need: [['people', 'Lots of people check Instagram every day.'], ['mega', 'Posting often keeps a business remembered.'], ['clock', 'Owners are too busy to post.']],
+    why: 'To keep the business in front of people again and again.',
+    fix: ['Empty or quiet pages', 'Forgetting to post', 'Posts that look messy'],
+    oops: ['Results grow slowly, like a plant', 'Posting has to happen often', 'It needs fresh photos and videos'],
+    helps: 'Being remembered', best: 'Food, beauty, fitness, shops', links: ['photos', 'video', 'brand'] },
+  { id: 'google', name: 'Google Business Profile', art: 'google', one: 'The business’s sign on the Google map.', like: 'Think of it like a big sign on the road that says “we’re right here.”',
+    need: [['search', 'People search “near me” on the map.'], ['phone', 'Hours, phone and directions are one tap away.'], ['stars', 'Stars and photos show up right there.']],
+    why: 'To help people nearby find the business and call or visit.',
+    fix: ['Wrong hours or phone number', 'Not showing up on the map', 'No photos on the listing'],
+    oops: ['Anyone can suggest changes to it', 'It needs updates when hours change', 'Bad reviews show up there too'],
+    helps: 'Getting found nearby', best: 'Every local business', links: ['reviews', 'photos', 'website'] },
+  { id: 'reviews', name: 'Reviews and Stars', art: 'stars', one: 'Notes from happy customers that tell others the business is great.', like: 'Think of it like gold stars on a chart at school.',
+    need: [['people', 'People trust other customers more than ads.'], ['grow', 'More good stars help a business show up higher.'], ['clock', 'Happy customers forget to leave reviews.']],
+    why: 'To collect gold stars from happy customers.',
+    fix: ['Too few reviews', 'Only old reviews', 'One bad review standing out'],
+    oops: ['Reviews must be real. Nobody can buy them.', 'Bad reviews need a kind, calm reply', 'Asking too often can bug people'],
+    helps: 'Being trusted', best: 'Every local business', links: ['google', 'robots'] },
+  { id: 'robots', name: 'Helper Robots', art: 'robot', one: 'Little computer helpers that send texts and reminders all by themselves.', like: 'Think of it like a helper who never sleeps and never forgets.',
+    need: [['phone', 'Owners miss calls when their hands are busy.'], ['calendar', 'People forget appointments.'], ['stars', 'Asking for reviews is easy to forget.']],
+    why: 'To do the small jobs automatically, so nothing slips through the cracks.',
+    fix: ['Missed calls turning into missed money', 'No-shows', 'Forgetting to ask for reviews'],
+    oops: ['Too many texts can bug people', 'Helpers need the right info to work', 'Some people still want a real person'],
+    helps: 'Never missing a customer', best: 'Contractors, salons, auto shops', links: ['reviews', 'addons'] },
+  { id: 'brand', name: 'Branding', art: 'brand', one: 'How a business looks and feels: its logo, colors and style.', like: 'Think of it like a team jersey. You know who it is right away.',
+    need: [['heart', 'Matching colors and logo help people remember.'], ['shield', 'A good look makes a business feel trustworthy.'], ['mega', 'It makes the sign, website and posts all match.']],
+    why: 'So people know it’s that business the second they see it.',
+    fix: ['A logo that looks different everywhere', 'Looking like everyone else', 'Being easy to forget'],
+    oops: ['Changing a look too fast can confuse regulars', 'It has to be used the same way every time', 'A logo alone isn’t a whole brand'],
+    helps: 'Being remembered', best: 'New businesses and makeovers', links: ['website', 'social', 'refresh'] }
+];
+var LPW = [
+  ['website', 'Website', 'site', 'A business’s home on the internet.', 'Joe’s Tacos has a website that shows the menu.'],
+  ['domain', 'Web address', 'address', 'The name you type to visit a website.', 'joestacos.com'],
+  ['hosting', 'Hosting', 'host', 'The place a website lives so it stays turned on.', 'Hosting keeps Joe’s website awake.'],
+  ['google', 'Google profile', 'google', 'A business’s sign on the Google map.', 'It shows Joe’s hours and phone number.'],
+  ['reviews', 'Review', 'stars', 'A note and stars from a customer.', '“Best tacos ever!” ★★★★★'],
+  ['social', 'Social media', 'social', 'Apps like Instagram where people share pictures and videos.', 'Joe posts his new taco on Instagram.'],
+  ['social', 'Post', 'chat', 'One picture or video shared online.', 'Joe made a post about Taco Tuesday.'],
+  ['video', 'Reel', 'video', 'A short video people swipe through.', 'A 10 second reel of tacos sizzling.'],
+  ['preview', 'Preview', 'peek', 'A first look at something before it’s finished.', 'We show Joe a preview of his new website.'],
+  ['robots', 'Automation', 'robot', 'A computer helper that does a job by itself.', 'It texts Joe’s customers a reminder.'],
+  ['brand', 'Brand', 'brand', 'How a business looks and feels.', 'Joe’s orange logo and taco cartoon.'],
+  ['website', 'Lead', 'people', 'A business that might want our help.', 'A new bakery with no website is a lead.'],
+  ['website', 'Client', 'heart', 'A business that works with us.', 'Joe’s Tacos is our client now!']
+];
+var LPT = [
+  { id: 'food', name: 'Restaurants and food trucks', art: 'food', worry: ['People pick where to eat with their eyes', 'Menus and hours change', 'Lots of places to choose from'], best: ['photos', 'video', 'google', 'social'] },
+  { id: 'salon', name: 'Salons and nail spas', art: 'salon', worry: ['People want to see the work first', 'Phone calls interrupt clients', 'No-shows cost money'], best: ['social', 'photos', 'addons', 'robots'] },
+  { id: 'home', name: 'Contractors and home services', art: 'tools', worry: ['People are scared to let a stranger in', 'Calls get missed on the job', 'Past work is hard to show'], best: ['website', 'reviews', 'robots', 'addons'] },
+  { id: 'auto', name: 'Auto shops and dealers', art: 'car', worry: ['People worry about getting ripped off', 'People search when the car breaks', 'Trust matters most'], best: ['google', 'reviews', 'photos', 'website'] },
+  { id: 'fit', name: 'Gyms, trainers and coaches', art: 'gym', worry: ['People need to feel excited to start', 'Classes need booking', 'Staying top of mind'], best: ['video', 'social', 'addons', 'brand'] },
+  { id: 'shop', name: 'Shops and boutiques', art: 'bag', worry: ['People want to see what’s new', 'Big stores online are everywhere', 'Being remembered'], best: ['social', 'photos', 'brand', 'google'] }
+];
+var LPC = [
+  { id: 'c1', name: 'Why being online matters', art: 'search', mins: 3,
+    cards: [['search', 'When people want tacos, a haircut, or a plumber, they grab their phone.'], ['google', 'They look at the map, the pictures and the stars.'], ['sad', 'If a business isn’t there, people think it might be closed.'], ['site', 'A good website and listing say: we are open and ready!'], ['grow', 'That’s our job. We help local businesses get found and get chosen.']],
+    quiz: [['Where do most people look first for a business?', ['On their phone', 'In a phone book', 'On a billboard'], 0], ['What do people think when they can’t find a business online?', ['It might be closed', 'It must be the best', 'It’s free'], 0], ['What does Local Lift Web help with?', ['Getting found and chosen', 'Fixing cars', 'Baking bread'], 0]] },
+  { id: 'c2', name: 'Websites 101', art: 'site', mins: 4,
+    cards: [['site', 'A website is a business’s home on the internet.'], ['address', 'The web address is how people find that home.'], ['host', 'Hosting keeps the lights on so the website never sleeps.'], ['addons', 'Add-ons are extras like a photo wall or a booking button.'], ['spiff', 'Old websites can get a spiff up to look fresh again.'], ['peek', 'A free preview lets owners see it before they decide.']],
+    quiz: [['A web address is like a…', ['House address', 'Phone charger', 'Grocery list'], 0], ['What happens if hosting stops?', ['The website goes dark', 'The website gets faster', 'Nothing'], 0], ['Which add-on lets people pick a time?', ['A booking button', 'A logo', 'A review'], 0]] },
+  { id: 'c3', name: 'Pictures and videos', art: 'camera', mins: 3,
+    cards: [['heart', 'People decide with their eyes first.'], ['camera', 'Real photos of the real place build trust.'], ['sad', 'Dark, blurry pictures can scare people away.'], ['video', 'Short videos catch people while they scroll.'], ['grow', 'Fresh pictures keep a business looking alive.']],
+    quiz: [['Which builds more trust?', ['Real photos of the place', 'Fake stock photos', 'No photos'], 0], ['Why do short videos work?', ['They catch eyes while scrolling', 'They are long', 'They have no pictures'], 0], ['What happens when photos get old?', ['The business can look out of date', 'They get better', 'Nothing'], 0]] },
+  { id: 'c4', name: 'Being seen and trusted', art: 'stars', mins: 4,
+    cards: [['social', 'Instagram is like a town square where neighbors hang out.'], ['mega', 'Posting often keeps a business remembered.'], ['google', 'The Google profile is the business’s sign on the map.'], ['stars', 'Reviews are gold stars from happy customers.'], ['chat', 'Even bad reviews deserve a kind, calm reply.'], ['shield', 'Reviews must be real. Nobody can buy them.']],
+    quiz: [['A Google profile is like…', ['A sign on the map', 'A secret diary', 'A grocery cart'], 0], ['Can a business buy reviews?', ['No, they must be real', 'Yes, anytime', 'Only on Tuesdays'], 0], ['Why post often?', ['So people remember you', 'To use up the phone', 'Because it’s required'], 0]] },
+  { id: 'c5', name: 'Helper robots', art: 'robot', mins: 3,
+    cards: [['phone', 'Owners miss calls when their hands are busy working.'], ['robot', 'Helper robots can answer, text back and take a message.'], ['calendar', 'They can remind people about appointments.'], ['stars', 'They can ask happy customers for a review.'], ['oops', 'Too many texts can bug people, so helpers stay polite.']],
+    quiz: [['What can a helper robot do?', ['Send a reminder text', 'Cook dinner', 'Paint the shop'], 0], ['Why do owners miss calls?', ['Their hands are busy working', 'They hate phones', 'Phones are broken'], 0], ['What happens with too many texts?', ['People get bugged', 'People love it more', 'Nothing'], 0]] },
+  { id: 'c6', name: 'Talking with owners', art: 'chat', mins: 4,
+    cards: [['heart', 'Owners love their business. Be kind about it.'], ['clock', 'Owners are very busy. Keep it short and simple.'], ['people', '“Word of mouth is enough.” Reviews are word of mouth online.'], ['social', '“I have Facebook.” Not everyone is on Facebook.'], ['money', '“It costs too much.” One new customer can help pay for it.'], ['chat', 'Listen first. Ask about their business before you talk about ours.']],
+    quiz: [['What should you do first?', ['Listen and ask questions', 'Talk about prices', 'Hang up fast'], 0], ['“Word of mouth is enough.” What helps?', ['Reviews are word of mouth online', 'Ignore them', 'Argue loudly'], 0], ['How should you talk about their business?', ['Kindly. They love it.', 'Say it looks bad', 'Don’t mention it'], 0]] }
+];
+
+/* ---------- state + progress ---------- */
+var LP = { page: 'home', id: null, stack: [], cid: null, step: 0, got: 0, pick: null, q: '' };
+function lpProg(){ try { return JSON.parse(localStorage.getItem('llw_learn_' + (ME && ME.id || 'me')) || '{}'); } catch (e) { return {}; } }
+function lpSave(p){ try { localStorage.setItem('llw_learn_' + (ME && ME.id || 'me'), JSON.stringify(p)); } catch (e) { } }
+function lpSvc(id){ return LPS.filter(function(s){ return s.id === id; })[0]; }
+function lpTo(page, id){ LP.stack.push([LP.page, LP.id]); LP.page = page; LP.id = id || null; rerender(); window.scrollTo(0, 0); }
+ACT.lpto = function(a){ lpTo(a.getAttribute('data-p'), a.getAttribute('data-id')); };
+ACT.lpback = function(){ var b = LP.stack.pop() || ['home', null]; LP.page = b[0]; LP.id = b[1]; if (LP.page !== 'play') LP.cid = LP.page === 'course' ? LP.cid : null; rerender(); window.scrollTo(0, 0); };
+function lpBack(label){ return '<button class="backlink" type="button" data-act="lpback">' + ic('back', 2.2) + esc(label || 'Back') + '</button>'; }
+function lpRow(page, id, k, title, sub){ return '<button type="button" class="lprow" data-act="lpto" data-p="' + page + '" data-id="' + id + '"><span class="lpi">' + art(k) + '</span><span class="t"><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span>' + ic('chev', 2) + '</button>'; }
+
+/* ---------- views ---------- */
+VIEWS.learn = function(){
+  if (LP.page === 'svc') return lpEntry(lpSvc(LP.id));
+  if (LP.page === 'type') return lpType(LPT.filter(function(t){ return t.id === LP.id; })[0]);
+  if (LP.page === 'list') return lpList(LP.id);
+  if (LP.page === 'play') return lpPlay();
+  return lpHome();
+};
+function lpHome(){
+  var pr = lpProg(), done = LPC.filter(function(c){ return pr[c.id] && pr[c.id].done; }).length;
+  var h = '<div class="lphero">' + art('book', 'big') + '<div><div class="eyebrow">Local Lift Web</div><h1 class="display uh1" style="margin:2px 0 4px">Liftopedia</h1><p>Everything we do, explained with pictures.</p></div></div>';
+  h += '<form class="usearch" id="lpSearch" role="search">' + ic('search', 2) + '<input class="txt" id="lpq" type="search" placeholder="Look something up" value="' + esc(LP.q) + '" aria-label="Search Liftopedia" autocomplete="off"></form><div id="lpres"></div>';
+  h += '<div class="lpgrid">' + [['list', 'services', 'site', 'Services', LPS.length + ' things we do'], ['list', 'courses', 'trophy', 'Courses', done + ' of ' + LPC.length + ' done'], ['list', 'words', 'chat', 'Words to know', LPW.length + ' words'], ['list', 'types', 'people', 'Who we help', LPT.length + ' kinds of businesses']].map(function(c, i){
+    return '<button type="button" class="lptile" style="--i:' + i + '" data-act="lpto" data-p="' + c[0] + '" data-id="' + c[1] + '">' + art(c[2]) + '<b>' + c[3] + '</b><small>' + c[4] + '</small></button>'; }).join('') + '</div>';
+  h += '<div class="ucard lpstory">' + art('shop') + '<div><b>Who we are</b><small>Local Lift Web helps local businesses on the Northshore and in Florida get found, look great, and get more customers.</small></div></div>';
+  var next = LPC.filter(function(c){ return !(pr[c.id] && pr[c.id].done); })[0];
+  if (next) h += '<div class="lab" style="margin:16px 4px 8px">Up next</div>' + lpCourseCard(next, pr);
+  return h;
+}
+AFTER.learn = function(){
+  var q = $('lpq'); if (!q) return; var t;
+  q.addEventListener('input', function(){ clearTimeout(t); var v = this.value; t = setTimeout(function(){ LP.q = v; lpSearch(); }, 150); });
+  $('lpSearch').addEventListener('submit', function(e){ e.preventDefault(); q.blur(); });
+  if (LP.q) lpSearch();
+};
+function lpSearch(){
+  var box = $('lpres'); if (!box) return; var q = LP.q.trim().toLowerCase(); if (!q) { box.innerHTML = ''; return; }
+  var hit = function(s){ return s.toLowerCase().indexOf(q) >= 0; }, out = [];
+  LPS.forEach(function(s){ if (hit(s.name + ' ' + s.one + ' ' + s.like)) out.push(lpRow('svc', s.id, s.art, s.name, s.one)); });
+  LPW.forEach(function(w){ if (hit(w[1] + ' ' + w[3])) out.push(lpRow('svc', w[0], w[2], w[1], w[3])); });
+  LPT.forEach(function(t){ if (hit(t.name)) out.push(lpRow('type', t.id, t.art, t.name, '')); });
+  box.innerHTML = '<div class="mlist" style="margin-bottom:14px">' + (out.slice(0, 8).join('') || '<div class="mrow sw"><span class="t"><small>Nothing found. Try “photos” or “reviews”.</small></span></div>') + '</div>';
+}
+function lpList(id){
+  var pr = lpProg(), h = lpBack('Liftopedia');
+  if (id === 'services') return h + '<h1 class="display uh1">Services</h1><p class="lplead">Everything Local Lift Web does. Tap one to learn why it matters.</p><div class="lpcards">' + LPS.map(function(s, i){
+    return '<button type="button" class="lpcard" style="--i:' + Math.min(i, 8) + '" data-act="lpto" data-p="svc" data-id="' + s.id + '">' + art(s.art) + '<b>' + esc(s.name) + '</b><small>' + esc(s.one) + '</small></button>'; }).join('') + '</div>';
+  if (id === 'courses') return h + '<h1 class="display uh1">Courses</h1><p class="lplead">Short picture lessons with a tiny quiz at the end.</p>' + LPC.map(function(c){ return lpCourseCard(c, pr); }).join('');
+  if (id === 'words') return h + '<h1 class="display uh1">Words to know</h1><div class="lpwords">' + LPW.map(function(w, i){
+    return '<button type="button" class="lpword" style="--i:' + Math.min(i, 8) + '" data-act="lpto" data-p="svc" data-id="' + w[0] + '">' + art(w[2]) + '<span><b>' + esc(w[1]) + '</b><small>' + esc(w[3]) + '</small><em>' + esc(w[4]) + '</em></span></button>'; }).join('') + '</div>';
+  return h + '<h1 class="display uh1">Who we help</h1><p class="lplead">Different businesses have different worries.</p><div class="lpcards">' + LPT.map(function(t, i){
+    return '<button type="button" class="lpcard" style="--i:' + i + '" data-act="lpto" data-p="type" data-id="' + t.id + '">' + art(t.art) + '<b>' + esc(t.name) + '</b></button>'; }).join('') + '</div>';
+}
+function lpCourseCard(c, pr){ var p = pr[c.id] || {}, pct = p.done ? 100 : Math.round((p.step || 0) / (c.cards.length + c.quiz.length) * 100);
+  return '<button type="button" class="lpcourse" data-act="lpstart" data-id="' + c.id + '">' + art(c.art) + '<span class="t"><b>' + esc(c.name) + '</b><small>' + c.cards.length + ' pictures · ' + c.quiz.length + ' questions · ' + c.mins + ' min</small><span class="bar"><i style="width:' + pct + '%"></i></span></span>' +
+    (p.done ? '<span class="lpdone">' + ic('check', 2.6) + '</span>' : '<span class="lpgo">' + (p.step ? 'Keep going' : 'Start') + '</span>') + '</button>'; }
+function lpEntry(s){
+  if (!s) { LP.page = 'home'; return lpHome(); }
+  var h = lpBack('Back') + '<div class="lpent">' + art(s.art, 'big') + '</div><h1 class="display uh1" style="margin-bottom:6px">' + esc(s.name) + '</h1><p class="lpone">' + esc(s.one) + '</p>';
+  h += '<div class="lplike">' + ic('bulb', 2) + '<span>' + esc(s.like) + '</span></div>';
+  h += '<div class="lpfacts"><div><small>Helps with</small><b>' + esc(s.helps) + '</b></div><div><small>Great for</small><b>' + esc(s.best) + '</b></div></div>';
+  h += '<div class="lab lpsec">Why people need it</div><div class="lpneed">' + s.need.map(function(n, i){ return '<div class="lpn" style="--i:' + i + '">' + art(n[0]) + '<p>' + esc(n[1]) + '</p></div>'; }).join('') + '</div>';
+  h += '<div class="ucard lpwhy">' + art('grow') + '<div><small>What it’s for</small><b>' + esc(s.why) + '</b></div></div>';
+  h += '<div class="lab lpsec">Problems it fixes</div><div class="lplist good">' + s.fix.map(function(f){ return '<div>' + ic('check', 2.6) + '<span>' + esc(f) + '</span></div>'; }).join('') + '</div>';
+  h += '<div class="lab lpsec">Things that can go wrong</div><div class="lplist bad">' + s.oops.map(function(f){ return '<div><i>!</i><span>' + esc(f) + '</span></div>'; }).join('') + '</div>';
+  h += '<div class="lab lpsec">Goes great with</div><div class="lplinks">' + s.links.map(function(id){ var x = lpSvc(id); return x ? '<button type="button" class="chip" data-act="lpto" data-p="svc" data-id="' + id + '">' + esc(x.name) + '</button>' : ''; }).join('') + '</div>';
+  var c = LPC.filter(function(c){ return c.cards.some(function(k){ return k[0] === s.art; }); })[0];
+  if (c) h += '<div class="lab lpsec">Learn more</div>' + lpCourseCard(c, lpProg());
+  return h;
+}
+function lpType(t){
+  if (!t) { LP.page = 'home'; return lpHome(); }
+  return lpBack('Back') + '<div class="lpent">' + art(t.art, 'big') + '</div><h1 class="display uh1">' + esc(t.name) + '</h1>' +
+    '<div class="lab lpsec">What they worry about</div><div class="lplist bad">' + t.worry.map(function(w){ return '<div><i>?</i><span>' + esc(w) + '</span></div>'; }).join('') + '</div>' +
+    '<div class="lab lpsec">What helps them most</div><div class="lpcards">' + t.best.map(function(id, i){ var s = lpSvc(id);
+      return '<button type="button" class="lpcard" style="--i:' + i + '" data-act="lpto" data-p="svc" data-id="' + id + '">' + art(s.art) + '<b>' + esc(s.name) + '</b><small>' + esc(s.helps) + '</small></button>'; }).join('') + '</div>';
+}
+/* course player: pictures first, then a tiny quiz */
+ACT.lpstart = function(a){ var id = a.getAttribute('data-id'), p = lpProg()[id] || {}, again = LP.page === 'play'; LP.cid = id; LP.step = p.done || again ? 0 : (p.step || 0); LP.got = p.done || again ? 0 : (p.got || 0); LP.pick = null; if (again) { rerender(); window.scrollTo(0, 0); } else lpTo('play', id); };
+function lpPlay(){
+  var c = LPC.filter(function(x){ return x.id === LP.cid; })[0]; if (!c) { LP.page = 'home'; return lpHome(); }
+  var n = c.cards.length, total = n + c.quiz.length, s = LP.step;
+  var h = '<div class="lptop">' + '<button class="ibtn" type="button" data-act="lpback" aria-label="Close course">' + ic('x', 2.4) + '</button><div class="lpdots">' + Array.apply(null, Array(total)).map(function(_, i){ return '<i class="' + (i < s ? 'on' : i === s ? 'now' : '') + '"></i>'; }).join('') + '</div></div>';
+  if (s >= total) {
+    return h + '<div class="lpfin">' + art('trophy', 'big') + '<h1 class="display uh1">You did it!</h1><p>' + esc(c.name) + '</p><div class="lpscore"><b>' + LP.got + ' of ' + c.quiz.length + '</b><small>questions right</small></div>' + lpConfetti() +
+      '<button class="btn flame block" type="button" data-act="lpback">Back to courses</button>' + (LP.got < c.quiz.length ? '<button class="btn ghost block" type="button" data-act="lpstart" data-id="' + c.id + '" style="margin-top:8px">Try again</button>' : '') + '</div>';
+  }
+  if (s < n) { var k = c.cards[s];
+    return h + '<div class="lpslide" key="' + s + '">' + art(k[0], 'big') + '<p>' + esc(k[1]) + '</p></div>' +
+      '<div class="lpnav">' + (s ? '<button class="btn ghost" type="button" data-act="lpstep" data-d="-1">Back</button>' : '<span></span>') + '<button class="btn flame" type="button" data-act="lpstep" data-d="1">' + (s === n - 1 ? 'Quiz time' : 'Next') + '</button></div>';
+  }
+  var q = c.quiz[s - n], order = lpOrder(q[1].length, s);
+  return h + '<div class="lpquiz">' + art('chat', 'mid') + '<h2>' + esc(q[0]) + '</h2><div class="lpopts">' + order.map(function(i){
+    var cls = LP.pick == null ? '' : i === q[2] ? ' right' : i === LP.pick ? ' wrong' : ' dim';
+    return '<button type="button" class="lpopt' + cls + '" data-act="lppick" data-i="' + i + '"' + (LP.pick != null ? ' disabled' : '') + '>' + esc(q[1][i]) + '</button>'; }).join('') + '</div>' +
+    (LP.pick != null ? '<div class="lpfeed ' + (LP.pick === q[2] ? 'yes' : 'no') + '">' + (LP.pick === q[2] ? 'Yes! Nice job.' : 'Good try! The answer is: ' + esc(q[1][q[2]])) + '</div><button class="btn flame block" type="button" data-act="lpstep" data-d="1">' + (s === total - 1 ? 'Finish' : 'Next question') + '</button>' : '') + '</div>';
+}
+function lpOrder(len, seed){ var a = []; for (var i = 0; i < len; i++) a.push(i); var r = (seed * 7 + 3) % len; return a.slice(r).concat(a.slice(0, r)); }
+ACT.lpstep = function(a){ var c = LPC.filter(function(x){ return x.id === LP.cid; })[0], d = Number(a.getAttribute('data-d')), total = c.cards.length + c.quiz.length;
+  LP.step = Math.max(0, Math.min(total, LP.step + d)); LP.pick = null;
+  var pr = lpProg(); pr[c.id] = pr[c.id] || {}; if (LP.step >= total) { pr[c.id].done = true; pr[c.id].best = Math.max(pr[c.id].best || 0, LP.got); pr[c.id].step = 0; } else if (!pr[c.id].done) { pr[c.id].step = LP.step; pr[c.id].got = LP.got; }
+  lpSave(pr); rerender(); };
+ACT.lppick = function(a){ if (LP.pick != null) return; var c = LPC.filter(function(x){ return x.id === LP.cid; })[0], q = c.quiz[LP.step - c.cards.length], i = Number(a.getAttribute('data-i'));
+  LP.pick = i; if (i === q[2]) LP.got++; rerender(); };
+function lpConfetti(){ var h = '<div class="lpconf" aria-hidden="true">'; for (var i = 0; i < 18; i++) h += '<i style="--x:' + ((i * 37) % 100) + '%;--d:' + (i % 6) * 0.12 + 's;--c:' + (i % 3 ? '#FF6600' : i % 2 ? '#FFFFFF' : '#FF8A3D') + '"></i>'; return h + '</div>'; }
+
+/* the Learn tab sits between Calendar and Me */
+(function(){ var at = 0; NAV.forEach(function(n, i){ if (n.v === 'calendar') at = i + 1; }); NAV.splice(at, 0, { v: 'learn', label: 'Learn', ic: 'learn' }); })();
+IC.learn = '<path d="M4 6.5C7 5 10 5 12 7c2-2 5-2 8-.5v12c-3-1.5-6-1.5-8 .5-2-2-5-2-8-.5z"/><path d="M12 7v12"/>';
+IC.x = IC.x || '<path d="M6 6l12 12M18 6L6 18"/>';
+IC.bulb = '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>';
