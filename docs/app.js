@@ -4,7 +4,7 @@ var SB_URL = 'https://hyxqxmdmwcqbaojjwldd.supabase.co', SB_KEY = 'sb_publishabl
 var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
 var KIND_IN = { photoshoot: 'Photoshoot', sales_call: 'Sales call', site_visit: 'Site visit' }, KIND_OUT = { 'Photoshoot': 'photoshoot', 'Sales call': 'sales_call', 'Site visit': 'site_visit' };
 var CSTATE = { building: 'Building', active: 'Active', paused: 'Paused' };
-var FOOTER = ['Local Lift Web', '(985) 400 7595 · localliftweb@gmail.com', 'localliftwebmarketing.com · Instagram @localliftweb', '586 Jessica Way, Covington, LA 70435', '', 'Marketing email from Local Lift Web. If you don’t want to hear from us again, just reply stop and you won’t hear from us again.'];
+var FOOTER = ['Local Lift Web · (985) 400 7595', '586 Jessica Way, Covington, LA 70435', '', 'P.S. I’m a local web designer reaching out to offer my services. If you don’t want to hear from me again just reply stop and you won’t hear from me again.'];
 var LIGHT = 'id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
 
 var D = {
@@ -195,7 +195,7 @@ function gmailCompose(b){
   var words = b.ws === 'none' || !site ? 'Saw you don\'t have a website yet so I went ahead and built you one.\nIf you wanna check it out just hit me back.'
     : /facebook\.com/i.test(site) ? 'Saw you\'re only on Facebook right now so I built you a real website.\nIf you wanna check it out hit me back up.'
     : 'Saw you could use some work on your website, so I built you a new one.\nIf you wanna check it out hit me back up.';
-  var body = 'Hey,\n\n' + words + '\n\n' + ME.name + '\n' + FOOTER.join('\n').replace(/(\d{3}) ?-(\d{4})/g, '$1 $2');
+  var body = 'Hey,\n\n' + words + '\n\n' + String(ME.name || 'Robert').split(' ')[0] + '\n' + FOOTER.join('\n').replace(/(\d{3}) ?-(\d{4})/g, '$1 $2');
   return 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent(b.ws === 'none' || !site ? 'made you a website' : 'built you a new site') + '&body=' + encodeURIComponent(body);
 }
 
@@ -1205,6 +1205,8 @@ IC.chev = '<path d="m9 6 6 6-6 6"/>';
 IC.reply = '<path d="M10 8 4 13l6 5"/><path d="M4 13h10a6 6 0 0 1 6 6"/>';
 IC.eyeoff = '<path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-2.7 3.4M6.6 6.6C4 8.3 2.5 12 2.5 12s3.5 6 9.5 6c1.6 0 3-.4 4.3-1"/><path d="M9.9 10a3 3 0 0 0 4.1 4.1"/>';
 IC.photo = '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10.5" r="1.8"/><path d="m21 16-5-5-9 8"/>';
+IC.card = '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/>';
+IC.refresh = '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>';
 IC.flag = '<path d="M5 21V4h11l-2 4 2 4H5"/>';
 
 var ILL = {
@@ -1235,6 +1237,30 @@ function wsIcon(b, cls){
   return '<span class="wsi ws-' + b.ws + (cls ? ' ' + cls : '') + '" role="img" aria-label="' + lab + '" title="' + lab + '"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9.5h18"/><circle cx="6" cy="7.2" r=".6" fill="currentColor" stroke="none"/><circle cx="8.2" cy="7.2" r=".6" fill="currentColor" stroke="none"/></svg><i>' +
     (b.ws === 'none' ? '<svg viewBox="0 0 12 12"><path d="m3.5 3.5 5 5m0-5-5 5"/></svg>' : b.ws === 'has' ? '<svg viewBox="0 0 12 12"><path d="m3 6.2 2 2 4-4.4"/></svg>' : '<b>?</b>') + '</i></span>';
 }
+/* four moods for the top of Today: morning, afternoon, evening, night */
+function dayPart(){ var h = new Date().getHours(); return h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'night'; }
+function hello(){ return 'Good ' + dayPart(); }
+var BRIDGE = '<rect y="58" width="320" height="30" fill="#0B0A09"/><path class="draw" d="M0 52h320" stroke="#FFFFFF" stroke-width="2" opacity=".85"/><path class="draw d2" d="M14 52v12M46 52v12M78 52v12M110 52v12M142 52v12M174 52v12M206 52v12M238 52v12M270 52v12M302 52v12" stroke="#FFFFFF" stroke-width="1.6" opacity=".45"/>';
+function scene(part){
+  var o = '<svg class="ill-sc sc-' + part + '" viewBox="0 0 320 88" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="sky-' + part + '" x1="0" y1="0" x2="0" y2="1">';
+  if (part === 'morning') return ILL.sun;
+  if (part === 'afternoon') return o + '<stop offset="0" stop-color="#3B200C"/><stop offset="1" stop-color="#1A1410"/></linearGradient></defs><rect width="320" height="88" fill="url(#sky-afternoon)"/>' +
+    '<g class="rays"><path d="M250 4v6M250 42v6M228 26h6M266 26h6M234.4 10.4l4.3 4.3M261.3 37.3l4.3 4.3M234.4 41.6l4.3-4.3M261.3 14.7l4.3-4.3" stroke="#FFB27A" stroke-width="2" stroke-linecap="round"/></g>' +
+    '<circle cx="250" cy="26" r="20" fill="#FF8A3D" opacity=".18"/><circle class="pulse" cx="250" cy="26" r="11" fill="#FFB27A"/>' + BRIDGE +
+    '<g class="shim" stroke="#FFB27A" stroke-width="1.6" stroke-linecap="round" opacity=".55"><path d="M196 70h70"/><path d="M220 77h60"/><path d="M40 74h80"/><path d="M130 82h90"/></g>' +
+    '<g class="boat"><path d="M20 74h18l-3 4H23z" fill="#FFFFFF" opacity=".85"/><path d="M29 73V60l8 13z" fill="#FFFFFF" opacity=".9"/><path d="M28 73V63l-6 10z" fill="#FF8A3D"/></g></svg>';
+  if (part === 'evening') return o + '<stop offset="0" stop-color="#3A120A"/><stop offset=".7" stop-color="#C2410C"/><stop offset="1" stop-color="#FF7A1A"/></linearGradient></defs><rect width="320" height="88" fill="url(#sky-evening)"/>' +
+    '<g class="sunset"><circle cx="160" cy="58" r="40" fill="#FFB27A" opacity=".16"/><circle cx="160" cy="58" r="24" fill="#FFD3A8"/></g>' + BRIDGE +
+    '<g class="refl" stroke="#FF8A3D" stroke-width="2" stroke-linecap="round"><path d="M138 66h44"/><path d="M146 72h28" opacity=".7"/><path d="M152 78h16" opacity=".45"/></g>' +
+    '<g class="flock" fill="none" stroke="#1A0B05" stroke-width="1.6" stroke-linecap="round"><path d="M250 22q4-4 8 0q4-4 8 0"/><path d="M270 14q3-3 6 0q3-3 6 0"/><path d="M236 30q3-3 6 0q3-3 6 0"/></g></svg>';
+  var stars = [[22,12],[48,30],[70,8],[96,22],[124,10],[150,34],[178,14],[204,26],[232,8],[262,20],[290,10],[306,32],[110,40],[276,38]];
+  return o + '<stop offset="0" stop-color="#05070F"/><stop offset="1" stop-color="#121018"/></linearGradient></defs><rect width="320" height="88" fill="url(#sky-night)"/>' +
+    stars.map(function(p, i){ return '<circle class="tw" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (i % 3 ? .9 : 1.4) + '" fill="#FFFFFF" style="animation-delay:' + (i * 0.37 % 3).toFixed(2) + 's"/>'; }).join('') +
+    '<path class="shoot" d="M120 6 L170 26" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round"/>' +
+    '<g class="moon"><circle cx="262" cy="24" r="22" fill="#FFE7C2" opacity=".1"/><path d="M270 12a13 13 0 1 0 0 24a10 10 0 1 1 0-24z" fill="#FFE7C2"/></g>' + BRIDGE +
+    [14, 78, 142, 206, 270].map(function(x, i){ return '<circle class="lamp" cx="' + x + '" cy="50" r="1.8" fill="#FF8A3D" style="animation-delay:' + (i * .5) + 's"/>'; }).join('') +
+    '<g stroke="#FFE7C2" stroke-width="1.6" stroke-linecap="round" class="mrefl"><path d="M250 68h22" opacity=".5"/><path d="M254 75h14" opacity=".3"/></g></svg>';
+}
 function emptyBox(ill, title, sub, btn){ return '<div class="uempty">' + ill + '<b>' + title + '</b>' + (sub ? '<p>' + sub + '</p>' : '') + (btn || '') + '</div>'; }
 
 /* ---------- navigation ---------- */
@@ -1244,9 +1270,9 @@ NAV = [
   { v: 'calendar', label: 'Calendar', ic: 'cal' }, { v: 'me', label: 'Me', ic: 'user' },
   { grp: 'More' }, { v: 'finder', label: 'Map', ic: 'map', desk: true }, { v: 'campaign', label: 'Campaign', ic: 'sliders', desk: true },
   { grp: 'Owner', owner: true }, { v: 'clients', label: 'Clients', ic: 'money', desk: true, owner: true, money: true }, { v: 'team', label: 'Team', ic: 'team', desk: true, owner: true },
-  { v: 'payouts', label: 'Payouts', ic: 'wallet', desk: true, owner: true, money: true }, { v: 'controls', label: 'Settings', ic: 'gear', desk: true }
+  { v: 'payouts', label: 'Payouts', ic: 'wallet', desk: true, owner: true, money: true }, { v: 'stripe', label: 'Stripe', ic: 'card', desk: true, owner: true, money: true }, { v: 'controls', label: 'Settings', ic: 'gear', desk: true }
 ];
-var TABOF = { finder: 'leads', outbox: 'inbox', alerts: 'inbox', campaign: 'me', clients: 'me', team: 'me', payouts: 'me', controls: 'me', texts: 'me' };
+var TABOF = { stripe: 'me', finder: 'leads', outbox: 'inbox', alerts: 'inbox', campaign: 'me', clients: 'me', team: 'me', payouts: 'me', controls: 'me', texts: 'me' };
 function markNav(){
   var desk = window.innerWidth >= 1024, tabs = $('tabs'); if (!tabs) return;
   var tv = desk && tabs.querySelector('button[data-v="' + view + '"]') ? view : (TABOF[view] || view), onBtn = null;
@@ -1261,7 +1287,7 @@ function markNav(){
 }
 function allowedView(v){
   if (['clients', 'payouts'].indexOf(v) >= 0) return seesMoney();
-  if (v === 'team') return isOwner(); if (v === 'texts') return realOwner();
+  if (v === 'team') return isOwner(); if (v === 'texts' || v === 'stripe') return realOwner();
   return true;
 }
 function openMore(){ go('me'); }
@@ -1319,8 +1345,8 @@ function myFollowups(){ return D.biz.filter(function(b){ return b.status === 'fo
 VIEWS.home = function(){
   var d = new Date(), work = ROLE !== 'viewer' && ROLE !== 'guest';
   var h = '<div class="uhead"><div class="udate"><i></i>' + d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }) + '</div><button class="uavbtn" type="button" data-go="me" aria-label="Me and settings">' + avHtml() + '</button></div>';
-  h += '<h1 class="display uh1">' + hello() + ', ' + esc(first(ME.name)) + '</h1>';
-  h += '<div class="sunrise">' + ILL.sun + '</div>';
+  h += '<h1 class="display uh1 hi">' + (hello() + ', ' + first(ME.name)).split(' ').map(function(w, i){ return '<span class="w" style="--i:' + i + '">' + esc(w) + '</span>'; }).join(' ') + '</h1>';
+  h += '<div class="sunrise">' + scene(dayPart()) + '</div>';
   var T = [];
   if (can('clock')) T.push(task('clock', ME.clockIn ? 'On the clock' : 'Off the clock', ME.clockIn ? 'Since ' + hm(ME.clockIn) + ' · <span id="clockT">' + dur(ME.clockIn) + '</span>' : 'Clock in when you start work.',
     '<button class="btn sm ' + (ME.clockIn ? 'ghost' : 'flame') + '" data-act="clock" type="button">' + (ME.clockIn ? 'Clock out' : 'Clock in') + '</button>'));
@@ -1342,7 +1368,7 @@ VIEWS.home = function(){
   h += '<div class="uprog">' + ring(n) + '<div><b>' + (n ? n + ' thing' + (n === 1 ? '' : 's') + ' to do' : 'All caught up') + '</b><small>' + (n ? 'Start at the top.' : fu.length ? fu.length + ' follow-up' + (fu.length === 1 ? '' : 's') + ' coming up later.' : 'Nice work.') + '</small></div></div>';
   h += '<div class="tasks">' + (T.length ? T.join('') : '') + '</div>';
   if (!n) h += emptyBox(ILL.done, 'Nothing waiting on you', 'New replies, follow-ups and bookings show up here.', work ? '<button class="btn flame" data-go="leads" type="button">Find new leads</button>' : '');
-  if (seesMoney()) h += '<div class="umoney"><div><small>Revenue this month</small><b data-count="' + mtd() + '" data-fmt="$">0</b></div><div><small>Monthly recurring</small><b data-count="' + mrr() + '" data-fmt="$">0</b></div></div>';
+  if (seesMoney()) h += '<div class="umoney"><div><small>Revenue this month</small><b data-count="' + mtd() + '" data-fmt="$">0</b></div><div><small>Monthly recurring</small><b data-count="' + mrr() + '" data-fmt="$">0</b></div></div>' + stripeTile();
   else if (ROLE === 'staff') { var e = earnings(ME.id, 0); h += '<div class="umoney one"><div><small>Your pay · ' + esc(periodLabel(0)) + '</small><b data-count="' + Math.round(e.total) + '" data-fmt="$">0</b></div></div>'; }
   if (isOwner() || ROLE === 'viewer') { FEEDN = 6; h += '<div class="card ufeed"><div class="card-h"><div class="eyebrow">Team activity</div><span class="live"><i></i>Live</span></div><div class="feed" id="feed">' + (feedHtml() || '<div class="empty-sm">No activity yet.</div>') + '</div></div>'; }
   h += installBanner();
@@ -1593,6 +1619,52 @@ ACT.mapssave = async function(a){ var k = ($('mapsKey') || {}).value || ''; if (
   MAPS.nokey = false; MAPS.warned = false; PH = {}; closeSheet('sheet'); toast('Google photos are on'); };
 ACT.mapsoff = function(){ confirmBox('Turn off Google photos?', 'Leads go back to showing a map.', 'Turn off', async function(){ var r = await sb.rpc('set_maps_key', { k: '' }); if (r.error) { toast(niceErr(r.error)); return; } MAPS.nokey = true; closeSheet('sheet'); toast('Google photos are off'); }); };
 
+/* ============================== Stripe (owner only, read only) ============================== */
+var ST = { d: null, at: 0, busy: false, err: '' };
+function money$(c){ return '$' + (Number(c || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+async function loadStripe(force){
+  if (!realOwner() || ST.busy) return; if (!force && (ST.d || ST.err) && Date.now() - ST.at < 5 * 60e3) return;
+  ST.busy = true; try { ST.d = await fn('stripe', { action: 'summary' }); ST.err = ''; } catch (e) { ST.err = e.message || 'Couldn’t reach Stripe'; }
+  ST.busy = false; ST.at = Date.now();
+  if (view === 'stripe' || view === 'home' || view === 'me') soon(50);
+}
+function stripeTile(){
+  if (!realOwner()) return ''; setTimeout(loadStripe, 0); var d = ST.d;
+  if (d && !d.ok && d.reason === 'no_key') return '<button class="ustripe" type="button" data-go="stripe"><span class="mi">' + ic('card', 1.9) + '</span><span class="grow"><b>Connect Stripe</b><small>See your balance and payments here</small></span>' + ic('chev', 2) + '</button>';
+  return '<button class="ustripe" type="button" data-go="stripe"><span class="mi">' + ic('card', 1.9) + '</span><span class="grow"><small>Stripe balance</small><b>' + (d && d.ok ? money$(d.available) : ST.err || (d && !d.ok) ? 'Needs a look' : '…') + '</b>' +
+    (d && d.ok ? '<small>' + money$(d.pending) + ' on the way · ' + money$(d.month.total) + ' this month</small>' : '') + '</span>' + ic('chev', 2) + '</button>';
+}
+function stripeSetup(){
+  return '<div class="ucard"><b>Connect your Stripe account</b><small>Read only. The app can see your balance, payments and payouts, and can’t move money or change anything.</small>' +
+    '<ol class="usteps" style="margin-top:.8rem"><li>Open <a href="https://dashboard.stripe.com/apikeys" target="_blank" rel="noopener">Stripe API keys</a>.</li><li>Tap <b>Create restricted key</b> and name it LLW app.</li><li>Set <b>Read</b> for Balance, Charges and Payouts. Leave the rest as None.</li><li>Create it, copy the key (starts with rk_live_) and paste it below.</li></ol>' +
+    '<label class="field" style="margin-top:1rem"><span>Stripe key</span><input class="txt" id="stKey" type="password" autocomplete="off" spellcheck="false" placeholder="rk_live_…"></label>' +
+    '<button class="btn flame block" data-act="stsave" type="button" style="margin-top:.8rem">Connect</button></div>';
+}
+VIEWS.stripe = function(){
+  setTimeout(loadStripe, 0); var d = ST.d;
+  var h = '<button class="backlink" type="button" data-go="me">' + ic('back', 2.2) + 'Me</button><div class="uhead"><h1 class="display uh1" style="margin:0">Stripe</h1>' +
+    (d && d.ok ? '<button class="ibtn" type="button" data-act="strefresh" aria-label="Refresh">' + ic('refresh', 2) + '</button>' : '') + '</div>';
+  if (!d && !ST.err) return h + '<div class="phskel" style="margin:0;height:160px"><i></i></div>';
+  if (ST.err && !d) return h + '<div class="lockmsg">' + ic('lock') + '<span>' + esc(ST.err) + '</span></div>';
+  if (!d.ok) return h + (d.reason !== 'no_key' ? '<div class="lockmsg" style="margin-bottom:12px">' + ic('lock') + '<span>' + (d.reason === 'key_rejected' ? 'Stripe stopped accepting the saved key. Paste a new one.' : d.reason === 'needs_permission' ? 'The saved key needs Read access to Balance. Make a new key below.' : 'Stripe had a problem. Try again in a minute.') + '</span></div>' : '') + stripeSetup();
+  h += '<div class="ucard stbal"><small>Available to pay out</small><b>' + money$(d.available) + '</b><small>' + money$(d.pending) + ' on the way' + (d.live ? '' : ' · <span class="tag fl">Test mode</span>') + '</small></div>';
+  h += '<div class="umoney"><div><small>Paid this month</small><b>' + money$(d.month.total) + '</b></div><div><small>Payments this month</small><b>' + d.month.count + (d.month.more ? '+' : '') + '</b></div></div>';
+  if (d.payouts && d.payouts.length) h += '<div class="mgrp"><div class="lab">Payouts to your bank</div><div class="mlist">' + d.payouts.map(function(p){
+    return '<div class="mrow sw"><span class="mi">' + ic('wallet', 1.9) + '</span><span class="t"><b>' + money$(p.amount) + '</b><small>' + esc({ paid: 'Arrived', in_transit: 'On the way', pending: 'Scheduled', failed: 'Failed', canceled: 'Canceled' }[p.status] || p.status) + ' · ' + esc(day(p.at)) + '</small></span></div>'; }).join('') + '</div></div>';
+  if (d.charges) h += '<div class="mgrp"><div class="lab">Recent payments</div><div class="mlist">' + (d.charges.length ? d.charges.map(function(c){
+    var ok = c.status === 'succeeded';
+    return '<div class="mrow sw"><span class="mi">' + ic(ok ? 'check' : 'q', 2) + '</span><span class="t"><b>' + esc(c.who || c.what || 'Payment') + '</b><small>' + esc(day(c.at)) + (c.what && c.who ? ' · ' + esc(c.what) : '') + '</small></span><em class="' + (ok ? 'amt' : 'amt off') + '">' + (c.status === 'refunded' ? 'Refunded' : ok ? money$(c.amount - c.refunded) : esc(c.status)) + '</em></div>'; }).join('') : '<div class="mrow sw"><span class="t"><small>No payments yet.</small></span></div>') + '</div></div>';
+  if (d.missing && d.missing.length) h += '<p class="faint small" style="margin-top:10px">To see ' + esc(d.missing.join(' and ').toLowerCase()) + ', give the Stripe key Read access to them.</p>';
+  h += '<a class="btn ghost block" href="https://dashboard.stripe.com" target="_blank" rel="noopener" style="margin-top:14px">Open Stripe</a><button class="btn ghost block" data-act="stoff" type="button" style="margin-top:8px">Disconnect</button>';
+  return h;
+};
+ACT.strefresh = function(a){ a.disabled = true; loadStripe(true); };
+ACT.stsave = async function(a){ var k = ($('stKey') || {}).value || ''; if (!k.trim()) { toast('Paste the key first'); return; } a.disabled = true;
+  try { await fn('stripe', { action: 'save_key', key: k.trim() }); } catch (e) { a.disabled = false; toast(e.message); return; }
+  ST.d = null; ST.err = ''; toast('Stripe connected'); rerender(); loadStripe(true); };
+ACT.stoff = function(){ confirmBox('Disconnect Stripe?', 'The app stops showing your Stripe balance. Nothing changes in Stripe.', 'Disconnect', async function(){
+  try { await fn('stripe', { action: 'remove' }); } catch (e) { toast(e.message); return; } ST.d = { ok: false, reason: 'no_key' }; ST.at = Date.now(); rerender(); }); };
+
 /* ============================== Inbox ============================== */
 var IV = { tab: null };
 VIEWS.inbox = function(){
@@ -1660,7 +1732,7 @@ VIEWS.me = function(){
   }
   var biz = [];
   if (own) biz.push(merow('team', 'team', 'Team', D.TEAM.filter(function(p){ return p.role !== 'owner'; }).length + ' people'));
-  if (seesMoney()) biz.push(merow('clients', 'money', 'Clients and revenue', 'only you'), merow('payouts', 'wallet', 'Payouts', ''));
+  if (seesMoney()) biz.push(merow('stripe', 'card', 'Stripe', ST.d && ST.d.ok ? money$(ST.d.available) : 'connect'), merow('clients', 'money', 'Clients and revenue', 'only you'), merow('payouts', 'wallet', 'Payouts', ''));
   biz.push(merow('campaign', 'sliders', 'Email campaign', D.camp ? 'running' : ''));
   if (realOwner()) biz.push(merow('texts', 'text', 'Text messages', D.TPL.length ? String(D.TPL.length) : ''), merow('', 'photo', 'Photos inside the app', 'optional', 'mapskey'));
   if (ROLE === 'staff') biz.push(merow('leads', 'pin', 'My leads', ''));
