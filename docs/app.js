@@ -3,9 +3,9 @@
 var SB_URL = 'https://hyxqxmdmwcqbaojjwldd.supabase.co', SB_KEY = 'sb_publishable_ZXbSQEr2ijiAVJyW4D_cSg_LvSgvYDc';
 var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
 var KIND_IN = { photoshoot: 'Photoshoot', sales_call: 'Sales call', site_visit: 'Site visit' }, KIND_OUT = { 'Photoshoot': 'photoshoot', 'Sales call': 'sales_call', 'Site visit': 'site_visit' };
-var CSTATE = { building: 'Building', active: 'Active', paused: 'Paused' };
+var CSTATE = { onboarding: 'Onboarding', building: 'Building', active: 'Active', paused: 'Paused', ended: 'Ended' };
 var FOOTER = ['Local Lift Web · (985) 400 7595', '586 Jessica Way, Covington, LA 70435', '', 'P.S. I’m a local web designer reaching out to offer my services. If you don’t want to hear from me again just reply stop and you won’t hear from me again.'];
-var LIGHT = 'id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
+var LIGHT = 'call_status,call_sheet_by,called_at,called_by,call_note,id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
 
 var D = {
   biz: [], idx: {}, TEAM: [], BOOK: [], CLIENTS: [], FEED: [], ALERTS: [], TIME: [], PAYOUTS: [], REV: [], SERIES: [], CATS: [],
@@ -34,6 +34,7 @@ function mapBiz(r, b){
   b.flag = !!r.delete_flag; b.flagBy = r.delete_flagged_by || null; b.touchedBy = r.contacted_by || null;
   b.replied = r.pipeline === 'replied' ? 'Replied' : null; b.step = r.outreach_step || 0; b.sentAt = ts(r.last_contact_at);
   b.assignee = r.assignee || null; b.lead = r.lead_type || 'local'; b.leadNote = r.lead_note || '';
+  b.call = r.call_status || null; b.sheetBy = r.call_sheet_by || null; b.calledAt = ts(r.called_at); b.calledBy = r.called_by || null; b.callNote = r.call_note || '';
   return b;
 }
 function upsertBiz(r){ var b = D.idx[r.id]; if (b) mapBiz(r, b); else { b = mapBiz(r); D.biz.push(b); D.idx[b.id] = b; } return b; }
@@ -51,7 +52,7 @@ function mapPerson(p, rate, old){
 }
 function mapAct(a){ return { id: a.id, at: ts(a.at), who: a.actor, kind: a.kind, text: a.text || '', biz: a.business_id, amt: a.amount ? Number(a.amount) : 0 }; }
 function mapBook(k){ return { id: k.id, at: ts(k.starts_at), kind: KIND_IN[k.kind] || k.kind, biz: k.business_id, who: k.assignee, mins: k.minutes || 30, notes: k.notes || '' }; }
-function mapClient(c){ return { id: c.id, biz: c.business_id, name: c.name || '', plan: c.plan || '', setup: +c.setup_fee || 0, monthly: +c.monthly || 0, by: c.closed_by, offer: c.offer || '', since: c.since ? new Date(c.since + 'T12:00:00').getTime() : Date.now(), state: CSTATE[c.status] || 'Building' }; }
+function mapClient(c){ return { id: c.id, biz: c.business_id, name: c.name || '', plan: c.plan || '', setup: +c.setup_fee || 0, monthly: +c.monthly || 0, by: c.closed_by, offer: c.offer || '', since: c.since ? new Date(c.since + 'T12:00:00').getTime() : Date.now(), state: CSTATE[c.status] || 'Building', st: c.status || 'building', svc: c.services || [], contact: c.contact || {}, steps: c.steps || {}, kick: c.kickoff_at ? ts(c.kickoff_at) : null, notes: c.notes || '', at: ts(c.created_at) }; }
 function mapNote(n){ return { id: n.id, biz: n.business_id, kind: n.kind, status: n.title || 'Update', text: n.body || '', at: ts(n.created_at), seen: !!D.READ[n.id] }; }
 function clockOf(pid){ var e = D.TIME.filter(function(t){ return t.profile_id === pid && !t.clock_out; })[0]; return e ? ts(e.clock_in) : null; }
 function refreshClocks(){ D.TEAM.forEach(function(p){ p.clockIn = clockOf(p.id); }); }
@@ -107,7 +108,7 @@ async function loadRest(meId){
 }
 function mapInbox(x, o){ o = o || {}; o.pid = x.profile_id; o.email = x.email; o.status = x.status; o.auto = !!x.auto; o.warm = x.warm_start ? Date.parse(x.warm_start + 'T12:00:00') : null; o.seen = ts(x.last_seen); return o; }
 function mapOut(r, o){ o = o || {}; o.id = r.id; o.biz = r.business_id; o.sender = r.sender; o.to = r.to_email; o.subject = r.subject; o.body = r.body; o.step = r.step; o.status = r.status;
-  o.edited = !!r.edited; o.error = r.error || ''; o.at = ts(r.created_at); o.sentAt = ts(r.sent_at); return o; }
+  o.edited = !!r.edited; o.error = r.error || ''; o.at = ts(r.created_at); o.sentAt = ts(r.sent_at); o.variant = r.variant || ''; o.after = r.send_after ? (/^infinity$/i.test(r.send_after) ? Infinity : ts(r.send_after)) : null; return o; }
 
 /* ---------- real time ---------- */
 var SOON = null, DIRTY = false;
@@ -779,9 +780,10 @@ ACT.biz = function(a){
   if (!b.evAt) loadDetail(b);
 };
 async function loadDetail(b){
-  var r = await sb.from('businesses').select('website_evidence').eq('id', b.id).single(); if (r.error) return;
-  b.ev = (r.data.website_evidence || []).map(function(e){ return [e.k, e.t, e.d]; }); b.evAt = Date.now();
+  var r = await sb.from('businesses').select('website_evidence,site_info').eq('id', b.id).single(); if (r.error) return;
+  b.ev = (r.data.website_evidence || []).map(function(e){ return [e.k, e.t, e.d]; }); b.evAt = Date.now(); b.info = r.data.site_info || null;
   var box = $('evList'); if (box && F.sel === b.id && $('bizSheet').classList.contains('on')) box.innerHTML = evRows(b);
+  var fd = $('lfound'); if (fd && F.sel === b.id) fd.innerHTML = foundHtml(b);
 }
 ACT.recheck = async function(a){
   var b = B(a.getAttribute('data-id')), box = $('evList'); a.disabled = true; a.innerHTML = '<span class="spin"></span>Checking';
@@ -789,7 +791,7 @@ ACT.recheck = async function(a){
   try {
     var r = await fn('check-sites', { id: b.id });
     b.ws = r.website_status; b.site = r.website; b.q = r.quality && r.quality.score != null ? r.quality : null; b.checkedAt = Date.now(); b.evAt = Date.now();
-    b.ev = (r.website_evidence || []).map(function(e){ return [e.k, e.t, e.d]; });
+    b.ev = (r.website_evidence || []).map(function(e){ return [e.k, e.t, e.d]; }); b.info = r.site_info || b.info || null;
     if (F.sel === b.id && $('bizSheet').classList.contains('on')) openSheet(bizHtml(b), 'bizSheet');
     toast('Website check finished: ' + WSL[b.ws]); if (view === 'finder') refreshList();
   } catch (e) { toast(e.message, true); a.disabled = false; a.textContent = 'Re-check'; }
@@ -1210,25 +1212,25 @@ IC.refresh = '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>';
 IC.flag = '<path d="M5 21V4h11l-2 4 2 4H5"/>';
 
 var ILL = {
-  sun: '<svg class="ill-sun" viewBox="0 0 320 88" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="uSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a160a"/><stop offset="1" stop-color="#161311"/></linearGradient></defs>' +
-    '<rect width="320" height="88" fill="url(#uSky)"/><g class="sunup"><circle cx="232" cy="62" r="22" fill="#FF6600"/><circle cx="232" cy="62" r="34" fill="#FF6600" opacity=".14"/></g>' +
+  sun: '<svg class="ill-sun" viewBox="0 0 320 88" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="uSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B2A2C"/><stop offset="1" stop-color="#151413"/></linearGradient></defs>' +
+    '<rect width="320" height="88" fill="url(#uSky)"/><g class="sunup"><circle cx="232" cy="62" r="20" fill="#E9E2D6"/><circle cx="232" cy="62" r="36" fill="#E9E2D6" opacity=".07"/></g>' +
     '<rect y="58" width="320" height="30" fill="#0B0A09"/><path class="draw" d="M0 52h320" stroke="#FFFFFF" stroke-width="2" opacity=".85"/>' +
     '<path class="draw d2" d="M14 52v12M46 52v12M78 52v12M110 52v12M142 52v12M174 52v12M206 52v12M238 52v12M270 52v12M302 52v12" stroke="#FFFFFF" stroke-width="1.6" opacity=".45"/>' +
-    '<path d="M150 72h40M196 78h56M60 76h48M262 70h30" stroke="#FF8A3D" stroke-width="1.6" stroke-linecap="round" opacity=".5"/>' +
+    '<path d="M150 72h40M196 78h56M60 76h48M262 70h30" stroke="#B9B1A6" stroke-width="1.6" stroke-linecap="round" opacity=".5"/>' +
     '<path class="bird" d="M54 22q5-5 10 0q5-5 10 0" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" opacity=".7"/><path class="bird b2" d="M92 32q4-4 8 0q4-4 8 0" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity=".5"/></svg>',
   plane: '<svg class="ill-plane" width="72" height="56" viewBox="0 0 72 56" aria-hidden="true"><path class="trail" d="M4 50C20 46 26 36 38 32" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2" stroke-dasharray="4 5"/>' +
-    '<g class="fly"><path d="M34 24 68 6 56 40 48 28z" fill="rgba(255,102,0,.18)" stroke="#FF6600" stroke-width="2.2" stroke-linejoin="round"/><path d="M48 28 68 6" stroke="#FF6600" stroke-width="2.2"/></g></svg>',
-  mail: '<svg class="ill-bob" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="9" width="38" height="27" rx="5" fill="rgba(255,102,0,.16)" stroke="#FF6600" stroke-width="2"/><path d="m4 12 18 13 18-13" fill="none" stroke="#FF6600" stroke-width="2" stroke-linejoin="round"/><circle cx="37" cy="9" r="5" fill="#FFFFFF"/></svg>',
+    '<g class="fly"><path d="M34 24 68 6 56 40 48 28z" fill="rgba(233,226,214,.08)" stroke="#E9E2D6" stroke-width="2.2" stroke-linejoin="round"/><path d="M48 28 68 6" stroke="#E9E2D6" stroke-width="2.2"/></g></svg>',
+  mail: '<svg class="ill-bob" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="9" width="38" height="27" rx="5" fill="rgba(233,226,214,.06)" stroke="#E9E2D6" stroke-width="2"/><path d="m4 12 18 13 18-13" fill="none" stroke="#E9E2D6" stroke-width="2" stroke-linejoin="round"/><circle cx="37" cy="9" r="5" fill="#FF6600"/></svg>',
   site: function(ws){
     var mark = ws === 'none' ? '<path d="M24 24l16 16M40 24 24 40" stroke="#FF6600" stroke-width="3" stroke-linecap="round"/>'
       : ws === 'has' ? '<path d="m23 32 6 6 12-13" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
-      : '<path d="M28 28a4 4 0 1 1 5.6 3.7c-1 .4-1.6 1.2-1.6 2.3M32 40h0" fill="none" stroke="#FF8A3D" stroke-width="3" stroke-linecap="round"/>';
+      : '<path d="M28 28a4 4 0 1 1 5.6 3.7c-1 .4-1.6 1.2-1.6 2.3M32 40h0" fill="none" stroke="#8E867C" stroke-width="3" stroke-linecap="round"/>';
     return '<svg width="64" height="52" viewBox="0 0 64 52" aria-hidden="true" style="flex:none"><rect x="2" y="2" width="60" height="48" rx="7" fill="none" stroke="rgba(255,255,255,.5)" stroke-width="2"/><path d="M2 13h60" stroke="rgba(255,255,255,.5)" stroke-width="2"/><circle cx="9" cy="7.5" r="1.6" fill="#FFFFFF"/><circle cx="15" cy="7.5" r="1.6" fill="#FFFFFF"/>' + mark + '</svg>';
   },
-  done: '<svg class="ill-done" width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="30" fill="rgba(255,102,0,.14)"/><circle class="ring" cx="48" cy="48" r="30" fill="none" stroke="#FF6600" stroke-width="3" pathLength="100" stroke-dasharray="100"/>' +
+  done: '<svg class="ill-done" width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="30" fill="rgba(233,226,214,.06)"/><circle class="ring" cx="48" cy="48" r="30" fill="none" stroke="#E9E2D6" stroke-width="3" pathLength="100" stroke-dasharray="100"/>' +
     '<path class="tick" d="m35 49 9 9 17-19" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" pathLength="100" stroke-dasharray="100"/>' +
-    '<path d="M48 6v8M48 82v8M6 48h8M82 48h8M18 18l6 6M72 72l6 6M18 78l6-6M72 24l6-6" stroke="#FF8A3D" stroke-width="2.4" stroke-linecap="round" class="burst"/></svg>',
-  search: '<svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="38" cy="38" r="22" fill="rgba(255,102,0,.12)" stroke="#FF6600" stroke-width="3"/><path d="m55 55 18 18" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/><path d="M30 34h16M30 42h10" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity=".6"/></svg>'
+    '<path d="M48 6v8M48 82v8M6 48h8M82 48h8M18 18l6 6M72 72l6 6M18 78l6-6M72 24l6-6" stroke="#8E867C" stroke-width="2.4" stroke-linecap="round" class="burst"/></svg>',
+  search: '<svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="38" cy="38" r="22" fill="rgba(233,226,214,.06)" stroke="#E9E2D6" stroke-width="3"/><path d="m55 55 18 18" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/><path d="M30 34h16M30 42h10" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity=".6"/></svg>'
 };
 function avHtml(big){ return realOwner() ? '<span class="uav logoav' + (big ? ' big' : '') + '"><img src="icons/icon-192.png" alt=""></span>' : '<span class="uav' + (big ? ' big' : '') + '">' + esc(initials(ME.name)) + '</span>'; }
 /* website at a glance: a little browser window with a badge */
@@ -1244,21 +1246,21 @@ var BRIDGE = '<rect y="58" width="320" height="30" fill="#0B0A09"/><path class="
 function scene(part){
   var o = '<svg class="ill-sc sc-' + part + '" viewBox="0 0 320 88" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="sky-' + part + '" x1="0" y1="0" x2="0" y2="1">';
   if (part === 'morning') return ILL.sun;
-  if (part === 'afternoon') return o + '<stop offset="0" stop-color="#3B200C"/><stop offset="1" stop-color="#1A1410"/></linearGradient></defs><rect width="320" height="88" fill="url(#sky-afternoon)"/>' +
-    '<g class="rays"><path d="M250 4v6M250 42v6M228 26h6M266 26h6M234.4 10.4l4.3 4.3M261.3 37.3l4.3 4.3M234.4 41.6l4.3-4.3M261.3 14.7l4.3-4.3" stroke="#FFB27A" stroke-width="2" stroke-linecap="round"/></g>' +
-    '<circle cx="250" cy="26" r="20" fill="#FF8A3D" opacity=".18"/><circle class="pulse" cx="250" cy="26" r="11" fill="#FFB27A"/>' + BRIDGE +
-    '<g class="shim" stroke="#FFB27A" stroke-width="1.6" stroke-linecap="round" opacity=".55"><path d="M196 70h70"/><path d="M220 77h60"/><path d="M40 74h80"/><path d="M130 82h90"/></g>' +
-    '<g class="boat"><path d="M20 74h18l-3 4H23z" fill="#FFFFFF" opacity=".85"/><path d="M29 73V60l8 13z" fill="#FFFFFF" opacity=".9"/><path d="M28 73V63l-6 10z" fill="#FF8A3D"/></g></svg>';
-  if (part === 'evening') return o + '<stop offset="0" stop-color="#3A120A"/><stop offset=".7" stop-color="#C2410C"/><stop offset="1" stop-color="#FF7A1A"/></linearGradient></defs><rect width="320" height="88" fill="url(#sky-evening)"/>' +
-    '<g class="sunset"><circle cx="160" cy="58" r="40" fill="#FFB27A" opacity=".16"/><circle cx="160" cy="58" r="24" fill="#FFD3A8"/></g>' + BRIDGE +
-    '<g class="refl" stroke="#FF8A3D" stroke-width="2" stroke-linecap="round"><path d="M138 66h44"/><path d="M146 72h28" opacity=".7"/><path d="M152 78h16" opacity=".45"/></g>' +
-    '<g class="flock" fill="none" stroke="#1A0B05" stroke-width="1.6" stroke-linecap="round"><path d="M250 22q4-4 8 0q4-4 8 0"/><path d="M270 14q3-3 6 0q3-3 6 0"/><path d="M236 30q3-3 6 0q3-3 6 0"/></g></svg>';
+  if (part === 'afternoon') return o + '<stop offset="0" stop-color="#36363A"/><stop offset="1" stop-color="#1A1918"/></linearGradient></defs><rect width="320" height="88" fill="url(#sky-afternoon)"/>' +
+    '<g class="rays"><path d="M250 4v6M250 42v6M228 26h6M266 26h6M234.4 10.4l4.3 4.3M261.3 37.3l4.3 4.3M234.4 41.6l4.3-4.3M261.3 14.7l4.3-4.3" stroke="#E9E2D6" stroke-width="1.6" stroke-linecap="round" opacity=".6"/></g>' +
+    '<circle cx="250" cy="26" r="22" fill="#E9E2D6" opacity=".08"/><circle class="pulse" cx="250" cy="26" r="11" fill="#F4EFE7"/>' + BRIDGE +
+    '<g class="shim" stroke="#B9B1A6" stroke-width="1.6" stroke-linecap="round" opacity=".55"><path d="M196 70h70"/><path d="M220 77h60"/><path d="M40 74h80"/><path d="M130 82h90"/></g>' +
+    '<g class="boat"><path d="M20 74h18l-3 4H23z" fill="#FFFFFF" opacity=".85"/><path d="M29 73V60l8 13z" fill="#FFFFFF" opacity=".9"/><path d="M28 73V63l-6 10z" fill="#8E867C"/></g></svg>';
+  if (part === 'evening') return o + '<stop offset="0" stop-color="#17161A"/><stop offset=".72" stop-color="#3D3632"/><stop offset="1" stop-color="#6B5D52"/></linearGradient></defs><rect width="320" height="88" fill="url(#sky-evening)"/>' +
+    '<g class="sunset"><circle cx="160" cy="58" r="42" fill="#E9E2D6" opacity=".08"/><circle cx="160" cy="58" r="22" fill="#E9DDCB"/></g>' + BRIDGE +
+    '<g class="refl" stroke="#CFC4B4" stroke-width="2" stroke-linecap="round"><path d="M138 66h44"/><path d="M146 72h28" opacity=".7"/><path d="M152 78h16" opacity=".45"/></g>' +
+    '<g class="flock" fill="none" stroke="#0E0C0B" stroke-width="1.6" stroke-linecap="round"><path d="M250 22q4-4 8 0q4-4 8 0"/><path d="M270 14q3-3 6 0q3-3 6 0"/><path d="M236 30q3-3 6 0q3-3 6 0"/></g></svg>';
   var stars = [[22,12],[48,30],[70,8],[96,22],[124,10],[150,34],[178,14],[204,26],[232,8],[262,20],[290,10],[306,32],[110,40],[276,38]];
   return o + '<stop offset="0" stop-color="#05070F"/><stop offset="1" stop-color="#121018"/></linearGradient></defs><rect width="320" height="88" fill="url(#sky-night)"/>' +
     stars.map(function(p, i){ return '<circle class="tw" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (i % 3 ? .9 : 1.4) + '" fill="#FFFFFF" style="animation-delay:' + (i * 0.37 % 3).toFixed(2) + 's"/>'; }).join('') +
     '<path class="shoot" d="M120 6 L170 26" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round"/>' +
     '<g class="moon"><circle cx="262" cy="24" r="22" fill="#FFE7C2" opacity=".1"/><path d="M270 12a13 13 0 1 0 0 24a10 10 0 1 1 0-24z" fill="#FFE7C2"/></g>' + BRIDGE +
-    [14, 78, 142, 206, 270].map(function(x, i){ return '<circle class="lamp" cx="' + x + '" cy="50" r="1.8" fill="#FF8A3D" style="animation-delay:' + (i * .5) + 's"/>'; }).join('') +
+    [14, 78, 142, 206, 270].map(function(x, i){ return '<circle class="lamp" cx="' + x + '" cy="50" r="1.8" fill="#E9E2D6" style="animation-delay:' + (i * .5) + 's"/>'; }).join('') +
     '<g stroke="#FFE7C2" stroke-width="1.6" stroke-linecap="round" class="mrefl"><path d="M250 68h22" opacity=".5"/><path d="M254 75h14" opacity=".3"/></g></svg>';
 }
 function emptyBox(ill, title, sub, btn){ return '<div class="uempty">' + ill + '<b>' + title + '</b>' + (sub ? '<p>' + sub + '</p>' : '') + (btn || '') + '</div>'; }
@@ -1286,7 +1288,7 @@ function markNav(){
   if (desk && onBtn) ind.style.transform = 'translateY(' + onBtn.offsetTop + 'px)';
 }
 function allowedView(v){
-  if (['clients', 'payouts'].indexOf(v) >= 0) return seesMoney();
+  if (v === 'payouts') return seesMoney(); if (v === 'clients') return isOwner();
   if (v === 'team') return isOwner(); if (v === 'texts' || v === 'stripe') return realOwner();
   return true;
 }
@@ -1362,6 +1364,7 @@ VIEWS.home = function(){
   todays(isOwner() || ROLE === 'viewer' ? null : ME.id).forEach(function(k){ var b = B(k.biz), p = P(k.who);
     T.push(task('cal', hm(k.at) + ' · ' + esc(k.kind) + ' at ' + esc(b.name), esc((b.town || '') + ' · ' + k.mins + ' min' + (isOwner() && p.id !== ME.id ? ' · ' + first(p.name) : '')),
       '<a class="btn sm ghost" href="' + esc(dirOf(b)) + '" target="_blank" rel="noopener">Directions</a>')); });
+  growTasks(T, work);
   var fl = isOwner() ? D.biz.filter(function(b){ return b.flag; }).length : 0;
   if (fl) T.push(task('flag', fl + ' lead' + (fl === 1 ? '' : 's') + ' flagged for deletion', 'Keep or delete each one.', '<button class="btn sm ghost" data-act="lfgo" data-f="flag" type="button">Review</button>'));
   var n = T.length - (can('clock') ? 1 : 0);
@@ -1380,10 +1383,12 @@ ACT.ureply = function(a){ var x = byId(D.ALERTS, Number(a.getAttribute('data-id'
 /* ============================== Leads ============================== */
 var LV = { tab: 'new', f: 'all', ws: 'all', q: '', n: 40 };
 function leadSets(){
-  var own = isOwner(), staff = ROLE === 'staff', A = { new: [], followup: [], working: [] };
+  var own = isOwner(), staff = ROLE === 'staff', A = { new: [], followup: [], calls: [], working: [] };
   D.biz.forEach(function(b){
     if (b.lead !== 'local') return;
     if (b.pipe === 'skipped') { if (own) A.working.push(b); return; }
+    if ((b.call === 'answered' || b.call === 'noanswer') && b.status !== 'client') { if (!staff || b.calledBy === ME.id || mineToo(b)) A.calls.push(b); return; }
+    if (b.call === 'sheet') { if (own && (b.assignee || b.sheetBy !== ME.id)) A.working.push(b); return; }
     if (b.status === 'followup') { if (!staff || mineToo(b)) A.followup.push(b); return; }
     if (!b.status) {
       if (!b.flag && (staff ? (b.assignee === ME.id || (!b.assignee && inTerr(b))) : true)) A.new.push(b);
@@ -1395,7 +1400,7 @@ function leadSets(){
   return A;
 }
 function leadFilter(list, tab){
-  tab = tab || LV.tab; var q = LV.q.trim().toLowerCase();
+  tab = tab || LV.tab; var q = rqOn() ? '' : LV.q.trim().toLowerCase();
   var r = list.filter(function(b){
     if (q && (b.name + ' ' + b.cat + ' ' + b.town).toLowerCase().indexOf(q) < 0) return false;
     if (tab === 'new' && LV.ws !== 'all') { if (LV.ws === 'weak' ? !(b.ws === 'has' && b.q && b.q.score < 60) : b.ws !== LV.ws) return false; }
@@ -1410,15 +1415,18 @@ function leadFilter(list, tab){
   var wsRank = { none: 0, check: 1, wait: 2, has: 3 };
   if (tab === 'new') r.sort(function(a, b){ return (b.assignee === ME.id) - (a.assignee === ME.id) || wsRank[a.ws] - wsRank[b.ws] || (a.dist || 0) - (b.dist || 0); });
   else if (tab === 'followup') r.sort(function(a, b){ return (a.sentAt || 0) - (b.sentAt || 0); });
+  else if (tab === 'calls') r.sort(function(a, b){ return !!b.replied - !!a.replied || (b.calledAt || 0) - (a.calledAt || 0); });
   else r.sort(function(a, b){ return !!b.replied - !!a.replied || (b.sentAt || 0) - (a.sentAt || 0); });
   return r;
 }
 function lrow(b){
   var tag = LV.tab === 'new' ? (b.assignee === ME.id && ROLE === 'staff' ? '<em>Assigned to you</em> · ' : '')
+    : LV.tab === 'calls' ? callTag(b)
     : LV.tab === 'followup' ? '<em' + (followDue(b) ? ' class="hot"' : '') + '>' + (followDue(b) ? 'Due' : 'Later') + '</em> · '
     : '<em' + (b.replied ? ' class="hot"' : '') + '>' + esc(b.flag ? 'Flagged' : b.pipe === 'skipped' ? 'Ignored' : nextStep(b)) + '</em> · ';
   var sub = esc([b.cat, b.town, b.dist != null ? b.dist.toFixed(1) + ' mi' : ''].filter(Boolean).join(' · '));
-  if (LV.tab !== 'new' && b.sentAt) sub = esc([b.town, 'contacted ' + ago(b.sentAt)].filter(Boolean).join(' · '));
+  if (LV.tab === 'calls' && b.calledAt) sub = esc([b.town, 'called ' + ago(b.calledAt) + (b.calledBy && b.calledBy !== ME.id ? ' by ' + first(P(b.calledBy).name) : '')].filter(Boolean).join(' · '));
+  else if (LV.tab !== 'new' && b.sentAt) sub = esc([b.town, 'contacted ' + ago(b.sentAt)].filter(Boolean).join(' · '));
   var sl = canQueue(b), sr = canClassify(b) && b.pipe !== 'skipped' && b.status !== 'client';
   return '<div class="lrow" data-id="' + b.id + '"' + (sl ? ' data-sl="1"' : '') + (sr ? ' data-sr="1"' : '') + '>' +
     (sl ? '<div class="lunder ul" aria-hidden="true">Approve' + ic('send', 2.2) + '</div>' : '') + (sr ? '<div class="lunder ur" aria-hidden="true">' + ic('eyeoff', 2.2) + 'Ignore</div>' : '') +
@@ -1429,27 +1437,30 @@ function lrow(b){
 function leadsListHtml(list){
   if (!list.length) return LV.q ? emptyBox(ILL.search, 'No matches', 'Try another name, town or business type.') :
     LV.tab === 'new' ? emptyBox(ILL.search, ROLE === 'staff' ? 'No new leads for you yet' : 'No new leads here', ROLE === 'staff' ? 'Robert assigns businesses to you, or sets your territory.' : 'Open the map to look in another area.', '<button class="btn flame" data-go="finder" type="button">Open the map</button>') :
-    LV.tab === 'followup' ? emptyBox(ILL.done, 'No follow-ups', 'When you mark a lead contacted, it lands here.') : emptyBox(ILL.done, 'Nothing in this list', '');
+    LV.tab === 'followup' ? emptyBox(ILL.done, 'No follow-ups', 'When you mark a lead contacted, it lands here.') :
+    LV.tab === 'calls' ? emptyBox(ILL.done, 'No cold calls yet', 'Make a call sheet, call down the list, and every call lands here with its emails.', '<button class="btn flame" data-go="calls" type="button">Open call sheet</button>') : emptyBox(ILL.done, 'Nothing in this list', '');
   return list.slice(0, LV.n).map(lrow).join('') + (list.length > LV.n ? '<button class="btn ghost block lmore" data-act="lmore" type="button">Show more (' + (list.length - LV.n) + ' left)</button>' : '');
 }
 VIEWS.leads = function(){
-  var S = leadSets(), list = leadFilter(S[LV.tab]), own = isOwner();
+  var S = leadSets(), rq = rqOn(), list = rq ? rqList() : leadFilter(S[LV.tab]), own = isOwner(), sh = mySheet().length;
   var h = '<div class="uhead"><h1 class="display uh1" style="margin:0">Leads</h1><div class="row" style="gap:8px;flex-wrap:nowrap">' +
-    '<button class="ibtn" type="button" data-go="finder" aria-label="Map">' + ic('map', 2) + '</button><button class="ibtn' + (LV.ws !== 'all' || LV.f !== 'all' ? ' dot' : '') + '" type="button" data-act="lfilter" aria-label="Filter">' + ic('filter', 2) + '</button></div></div>';
+    (ROLE !== 'viewer' ? '<button class="ibtn' + (sh ? ' dot' : '') + '" type="button" data-go="calls" aria-label="Cold call sheet">' + ic('phone', 2) + '</button>' : '') + '<button class="ibtn" type="button" data-go="finder" aria-label="Map">' + ic('map', 2) + '</button><button class="ibtn' + (LV.ws !== 'all' || LV.f !== 'all' ? ' dot' : '') + '" type="button" data-act="lfilter" aria-label="Filter">' + ic('filter', 2) + '</button></div></div>';
   if (ROLE === 'viewer') h += lockMsg('Read-only.');
-  h += '<form class="usearch" id="lSearch" role="search">' + ic('search', 2) + '<input class="txt" id="lq" type="search" placeholder="Search name, town or type" value="' + esc(LV.q) + '" aria-label="Search leads" autocomplete="off"></form>';
-  h += '<div class="useg" role="tablist" aria-label="Lead lists">' + [['new', 'New'], ['followup', 'Follow-ups'], ['working', ROLE === 'staff' ? 'Mine' : 'Working']].map(function(t){
+  h += '<form class="usearch" id="lSearch" role="search">' + ic('search', 2) + '<input class="txt" id="lq" type="search" placeholder="Search, or ask: salons in Mandeville with no website" value="' + esc(LV.q) + '" aria-label="Search or filter leads" autocomplete="off" enterkeyhint="search"><button type="button" class="usx" data-act="rqclear" aria-label="Clear">' + ic('x', 2.2) + '</button></form>';
+  h += '<div id="lreq">' + rqBar() + '</div>';
+  h += '<div class="useg' + (rq ? ' dim' : '') + '" role="tablist" aria-label="Lead lists">' + [['new', 'New'], ['followup', 'Follow-ups'], ['calls', 'Calls'], ['working', ROLE === 'staff' ? 'Mine' : 'Working']].map(function(t){
     return '<button type="button" role="tab" aria-selected="' + (LV.tab === t[0]) + '" class="' + (LV.tab === t[0] ? 'on' : '') + '" data-act="ltab" data-t="' + t[0] + '">' + t[1] + ' <span>' + fmtN(leadFilter(S[t[0]], t[0]).length) + '</span></button>'; }).join('') + '</div>';
   var chip = LV.tab === 'new' && LV.ws !== 'all' ? FWS.filter(function(w){ return w[0] === LV.ws; })[0][1] : LV.tab === 'working' && LV.f !== 'all' ? (LFX.filter(function(x){ return x[0] === LV.f; })[0] || ['', ''])[1] : '';
   if (chip) h += '<div class="chips"><button class="chip on" data-act="lclear" type="button">' + esc(chip) + ' ✕</button></div>';
-  if (LV.tab === 'new' && list.length && can('outreach') && 'ontouchstart' in window) h += '<p class="uhint">Swipe left to approve for email. Swipe right to ignore.</p>';
+  if (LV.tab === 'calls' && !rq) h += callsHead();
+  if (LV.tab === 'new' && !rq && list.length && can('outreach') && 'ontouchstart' in window) h += '<p class="uhint">Swipe left to approve for email. Swipe right to ignore.</p>';
   h += '<div class="llist" id="llist">' + leadsListHtml(list) + '</div>';
   return h;
 };
 var LFX = [['all', 'Everything'], ['replied', 'Replied'], ['outreach', 'In outreach'], ['queued', 'Queued'], ['contacted', 'Contacted'], ['client', 'Clients'], ['assigned', 'Assigned'], ['unassigned', 'Unassigned'], ['flag', 'Flagged'], ['ignored', 'Ignored']];
-function refreshLeads(){ var l = $('llist'); if (!l || view !== 'leads') return; l.innerHTML = leadsListHtml(leadFilter(leadSets()[LV.tab])); }
+function refreshLeads(){ var l = $('llist'); if (!l || view !== 'leads') return; l.innerHTML = leadsListHtml(rqOn() ? rqList() : leadFilter(leadSets()[LV.tab])); var q = $('lreq'); if (q) q.innerHTML = rqBar(); var g = document.querySelector('.useg'); if (g) g.classList.toggle('dim', rqOn()); }
 AFTER.leads = function(){
-  var t; $('lq').addEventListener('input', function(){ clearTimeout(t); var v = this.value; t = setTimeout(function(){ LV.q = v; LV.n = 40; refreshLeads(); }, 200); });
+  var t; $('lq').addEventListener('input', function(){ clearTimeout(t); var v = this.value; t = setTimeout(function(){ LV.q = v; LV.req = rqParse(v); LV.n = 40; refreshLeads(); }, 220); });
   $('lSearch').addEventListener('submit', function(e){ e.preventDefault(); $('lq').blur(); });
   wireSwipe($('llist'));
   var more = window.IntersectionObserver && new IntersectionObserver(function(es){ es.forEach(function(e){ if (e.isIntersecting) { LV.n += 40; refreshLeads(); } }); }, { rootMargin: '400px' });
@@ -1498,6 +1509,22 @@ async function swipeDone(r, what){
 function refreshSegCounts(){ if (view !== 'leads') return; var S = leadSets(); each(document.querySelectorAll('.useg button'), function(x){ var s = x.querySelector('span'); if (s) s.textContent = fmtN(leadFilter(S[x.getAttribute('data-t')], x.getAttribute('data-t')).length); }); }
 
 /* ============================== one lead ============================== */
+/* what the website checker read off their site: extra emails, socials, hours, builder, booking */
+function foundHtml(b){
+  var f = b.info; if (!f) return '';
+  var link = function(u, t){ return '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t) + '</a>'; };
+  var short = function(u){ return String(u).replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''); };
+  var rows = [];
+  if (f.builder) rows.push(['Built with', esc(f.builder)]);
+  if (f.booking) rows.push(['Books through', esc(f.booking)]);
+  if (f.ordering) rows.push(['Orders through', esc(f.ordering)]);
+  if (f.hours) rows.push(['Hours', esc(f.hours)]);
+  if ((f.emails || []).length > 1) rows.push(['Other emails', f.emails.slice(1, 4).map(esc).join('<br>')]);
+  [['tiktok', 'TikTok'], ['youtube', 'YouTube'], ['linkedin', 'LinkedIn'], ['x', 'X'], ['yelp', 'Yelp'], ['google', 'Google']].forEach(function(s){ if (f[s[0]]) rows.push([s[1], link(f[s[0]], s[0] === 'google' ? 'Map listing' : short(f[s[0]]).replace(/^[^/]+\//, ''))]); });
+  if (f.form) rows.push(['Contact form', 'Yes']);
+  if (!rows.length && !f.about) return '';
+  return '<div class="ucard"><div class="lab">From their website</div>' + (f.about ? '<p class="ufound">' + esc(f.about) + '</p>' : '') + (rows.length ? '<dl class="ukv">' + rows.map(function(r){ return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>' : '') + '</div>';
+}
 var LD = { id: null, move: true, open: false };
 function bizHtml(b){
   if (LD.id !== b.id) { LD = { id: b.id, move: true, open: false }; }
@@ -1530,6 +1557,7 @@ function bizHtml(b){
     ['Facebook', b.fb ? '<a href="' + esc(b.fb) + '" target="_blank" rel="noopener">Page</a>' : '<span class="faint">None found</span>'],
     ['Reviews', '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(b.name + ' ' + b.address) + '" target="_blank" rel="noopener">' + (b.rating ? b.rating + '★ · ' + b.reviews + ' on Google' : 'See on Google') + '</a>']];
   h += '<div class="ucard"><div class="lab">Contact</div><dl class="ukv">' + kv.map(function(r){ return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl></div>';
+  h += '<div id="lfound">' + foundHtml(b) + '</div>' + leadGrowHtml(b);
   var hist = D.FEED.filter(function(f){ return f.biz === b.id; }).slice(0, 6);
   h += '<div class="ucard"><div class="lab">History</div><div class="uhist">' + (hist.length ? hist.map(function(f, i){ var p = P(f.who);
     return '<div><i class="' + (i ? '' : 'on') + '"></i><span>' + esc(p.id === ME.id ? 'You' : first(p.name)) + ' ' + esc(f.text) + '<small>' + esc(day(f.at) + ', ' + hm(f.at)) + '</small></span></div>'; }).join('') : '<p class="faint small">Nothing logged yet.</p>') + '</div></div>';
@@ -1545,7 +1573,7 @@ ACT.umark = async function(a){
   var b = B(a.getAttribute('data-id')), mv = $('ldMove'), move = mv ? mv.checked : true; a.disabled = true;
   var undo = await markContacted(b, move);
   if (!undo) { a.disabled = false; return; }
-  var f = $('lfoot'); if (f) f.innerHTML = '<div class="udone">' + '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#FF6600"/><path d="m14 25 7 7 13-15" fill="none" stroke="#0B0A09" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" pathLength="100" stroke-dasharray="100"/></svg>' +
+  var f = $('lfoot'); if (f) f.innerHTML = '<div class="udone">' + '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#F2EEE8"/><path d="m14 25 7 7 13-15" fill="none" stroke="#0B0A09" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" pathLength="100" stroke-dasharray="100"/></svg>' +
     '<div class="grow"><b>' + (move ? 'In your follow-ups' : 'Marked contacted') + '</b><small>' + (move ? 'It shows on Today when it’s due.' : 'It stays out of your follow-ups.') + '</small></div><button class="btn sm ghost" data-act="uundo" data-id="' + b.id + '" type="button">Undo</button></div>';
   LD.undo = undo; buildNav(); soon(800);
 };
@@ -1554,7 +1582,9 @@ document.addEventListener('toggle', function(e){ if (e.target.id === 'evBox') LD
 ACT.umore = function(a){
   var b = B(a.getAttribute('data-id')), own = isOwner(), it = [];
   var row = function(act, label, sub, danger){ return '<button type="button" class="mrow' + (danger ? ' danger' : '') + '" data-act="umact" data-a="' + act + '" data-id="' + b.id + '"><span class="t"><b>' + label + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span>' + ic('chev', 2) + '</button>'; };
+  if (isOwner() && b.status !== 'client') it.push(row('onbstart', 'Make them a client', 'Step by step onboarding'));
   if (can('outreach') && !b.status) it.push(row('addout', 'Add to email outreach', 'The engine writes and queues an email'));
+  if (can('work') && !b.status && !b.call && b.phone) it.push(row('csadd', 'Add to my call sheet', ''));
   if (own) it.push(row('assign', b.assignee ? 'Reassign' : 'Assign to someone', b.assignee ? 'Now: ' + esc(first(P(b.assignee).name)) : ''));
   if (can('work')) it.push(row('logcall', 'Log a call or visit', ''));
   if (can('book')) it.push(row('book', 'Book a call, visit or shoot', ''));
@@ -1588,7 +1618,7 @@ function phHtml(b){
   return mapFrame(b);
 }
 window.phBroken = function(id){ delete PH[id]; try { localStorage.removeItem('llw_ph_' + id); } catch (e) { } };
-function stars(v){ var h = ''; for (var i = 1; i <= 5; i++) { var f = v >= i ? 1 : v >= i - .5 ? .5 : 0; h += '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="sg' + i + '"><stop offset="' + (f * 100) + '%" stop-color="#FF8A3D"/><stop offset="' + (f * 100) + '%" stop-color="rgba(255,255,255,.22)"/></linearGradient></defs><path fill="url(#sg' + i + ')" d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.8 6.6 19.6l1.1-6L3.2 9.4l6.1-.8z"/></svg>'; } return h; }
+function stars(v){ var h = ''; for (var i = 1; i <= 5; i++) { var f = v >= i ? 1 : v >= i - .5 ? .5 : 0; h += '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="sg' + i + '"><stop offset="' + (f * 100) + '%" stop-color="#E9E2D6"/><stop offset="' + (f * 100) + '%" stop-color="rgba(255,255,255,.22)"/></linearGradient></defs><path fill="url(#sg' + i + ')" d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.8 6.6 19.6l1.1-6L3.2 9.4l6.1-.8z"/></svg>'; } return h; }
 function starsHtml(b){ var d = phGet(b.id); if (!d || typeof d !== 'object' || d.rating == null) return '';
   return '<a class="lstars" href="' + esc(mapsLink(b)) + '" target="_blank" rel="noopener" aria-label="' + d.rating + ' stars from ' + d.count + ' Google reviews"><span class="st">' + stars(d.rating) + '</span><b>' + Number(d.rating).toFixed(1) + '</b><span>' + fmtN(d.count) + ' Google review' + (d.count === 1 ? '' : 's') + '</span></a>'; }
 function mapCard(b){ var d = phGet(b.id), hasPh = d && typeof d === 'object' && d.photos && d.photos.length; return hasPh ? mapFrame(b) : ''; }
@@ -1693,7 +1723,7 @@ function sendHtml(){
     var btn = o.status === 'review' ? '<button class="ock" data-act="obok" data-id="' + o.id + '" type="button" aria-label="Approve email to ' + esc(b.name || o.to) + '">' + ic('check', 2.4) + '</button>'
       : o.status === 'approved' ? '<button class="ock on" data-act="obback" data-id="' + o.id + '" type="button" aria-label="Approved. Move back to review">' + ic('check', 2.4) + '</button>'
       : '<span class="faint small">' + (o.status === 'sent' ? esc(ago(o.sentAt)) : esc(o.status)) + '</span>';
-    return '<div class="orow" style="--i:' + Math.min(i, 8) + '"><div class="grow" data-act="uob" data-id="' + o.id + '" role="button" tabindex="0"><div class="otop"><b>' + esc(b.name || o.to) + '</b><span>' + esc(stepLabel(o.step)) + (isOwner() && o.sender !== ME.id ? ' · ' + esc(first(P(o.sender).name)) : '') + '</span></div>' +
+    return '<div class="orow" style="--i:' + Math.min(i, 8) + '"><div class="grow" data-act="uob" data-id="' + o.id + '" role="button" tabindex="0"><div class="otop"><b>' + esc(b.name || o.to) + '</b><span>' + esc((/^call-/.test(o.variant) ? 'Cold call · ' : '') + stepLabel(o.step)) + (o.status === 'approved' && o.after === Infinity ? ' · waits for email ' + (o.step - 1) : o.status === 'approved' && o.after > Date.now() ? ' · sends ' + esc(day(o.after)) : '') + (isOwner() && o.sender !== ME.id ? ' · ' + esc(first(P(o.sender).name)) : '') + '</span></div>' +
       '<div class="osub">' + esc(o.subject) + '</div><div class="obody">' + esc(parts[1] || parts[0] || '') + '</div></div>' + btn + '</div>'; }).join('') + '</div>';
 }
 ACT.obf = function(a){ OB.f = a.getAttribute('data-f'); rerender(); };
@@ -1732,7 +1762,8 @@ VIEWS.me = function(){
   }
   var biz = [];
   if (own) biz.push(merow('team', 'team', 'Team', D.TEAM.filter(function(p){ return p.role !== 'owner'; }).length + ' people'));
-  if (seesMoney()) biz.push(merow('stripe', 'card', 'Stripe', ST.d && ST.d.ok ? money$(ST.d.available) : 'connect'), merow('clients', 'money', 'Clients and revenue', 'only you'), merow('payouts', 'wallet', 'Payouts', ''));
+  if (seesMoney()) biz.push(merow('stripe', 'card', 'Stripe', ST.d && ST.d.ok ? money$(ST.d.available) : 'connect'), merow('clients', 'money', 'Clients and revenue', onbCount() ? onbCount() + ' onboarding' : 'only you'), merow('payouts', 'wallet', 'Payouts', ''));
+  if (own && !seesMoney()) biz.push(merow('clients', 'users', 'Clients', onbCount() ? onbCount() + ' onboarding' : ''));
   biz.push(merow('campaign', 'sliders', 'Email campaign', D.camp ? 'running' : ''));
   if (realOwner()) biz.push(merow('texts', 'text', 'Text messages', D.TPL.length ? String(D.TPL.length) : ''), merow('', 'photo', 'Photos inside the app', 'optional', 'mapskey'));
   if (ROLE === 'staff') biz.push(merow('leads', 'pin', 'My leads', ''));
@@ -1848,11 +1879,11 @@ function modeCard(){
 }
 function obRow(o){
   var b = B(o.biz), parts = String(o.body).split('\n\n'), preview = esc(parts[1] || parts[0] || '');
-  var tag = { review: '<span class="tag fl">To review</span>', approved: '<span class="tag wh">Approved</span>', sending: '<span class="tag wh">Sending</span>', sent: '<span class="tag">Sent ' + esc(ago(o.sentAt)) + '</span>',
+  var tag = { review: '<span class="tag fl">To review</span>', approved: o.after === Infinity ? '<span class="tag wh">Waits for email ' + (o.step - 1) + '</span>' : o.after && o.after > Date.now() ? '<span class="tag wh">Sends ' + esc(day(o.after)) + '</span>' : '<span class="tag wh">Approved</span>', sending: '<span class="tag wh">Sending</span>', sent: '<span class="tag">Sent ' + esc(ago(o.sentAt)) + '</span>',
     cancelled: '<span class="tag dash">Cancelled</span>', skipped: '<span class="tag dash">Skipped' + (o.error ? ': ' + esc(o.error) : '') + '</span>', failed: '<span class="tag dash">Failed' + (o.error ? ': ' + esc(o.error) : '') + '</span>' }[o.status] || '';
   var btns = o.status === 'review' ? '<button class="btn sm flame" data-act="obok" data-id="' + o.id + '" type="button">Approve</button><button class="btn sm ghost" data-act="obedit" data-id="' + o.id + '" type="button">Edit</button><button class="btn sm ghost" data-act="obno" data-id="' + o.id + '" type="button">Cancel</button>'
     : o.status === 'approved' ? '<button class="btn sm ghost" data-act="obback" data-id="' + o.id + '" type="button">Back to review</button><button class="btn sm ghost" data-act="obno" data-id="' + o.id + '" type="button">Cancel</button>' : '';
-  return '<div class="obrow"><div class="obtop"><b' + (b.id ? ' data-act="biz" data-id="' + b.id + '" style="cursor:pointer"' : '') + '>' + esc(b.name || o.to) + '</b><span class="faint small">' + esc(stepLabel(o.step)) + ' · ' + esc(o.to) +
+  return '<div class="obrow"><div class="obtop"><b' + (b.id ? ' data-act="biz" data-id="' + b.id + '" style="cursor:pointer"' : '') + '>' + esc(b.name || o.to) + '</b><span class="faint small">' + esc((/^call-/.test(o.variant) ? 'Cold call · ' : '') + stepLabel(o.step)) + ' · ' + esc(o.to) +
     (isOwner() && o.sender !== ME.id ? ' · from ' + esc(first(P(o.sender).name)) : '') + '</span></div>' +
     '<div class="obsub">' + esc(o.subject) + (o.edited ? ' <span class="faint small">(edited)</span>' : '') + '</div><div class="obbody">' + preview + '</div>' +
     '<div class="row" style="gap:.4rem;margin-top:.7rem;align-items:center;flex-wrap:wrap">' + tag + '<span class="grow"></span>' + btns + '</div></div>';
@@ -2007,283 +2038,1174 @@ ACT.tpldel = function(a){
 ACT.lfgo = function(a, e){ if (e) e.preventDefault(); var f = a.getAttribute('data-f'); if (f === 'followup') LV.tab = 'followup'; else { LV.tab = 'working'; LV.f = f; } go('leads'); };
 ACT.goout = function(a, e){ if (e) e.preventDefault(); IV.tab = 'send'; go('inbox'); };
 
-/* ============================== Liftopedia: learn how LLW helps ==============================
-   Civilopedia-style: categories, entries with a big picture, "think of it like", quick facts and links,
-   plus short picture courses with a tiny quiz. Kid-simple words. It explains WHY, never HOW we do the work. */
-var A_ = { o: '#FF6600', e: '#FF8A3D', w: '#FFFFFF', d: '#2A2420', t: 'rgba(255,102,0,.18)', g: 'rgba(255,255,255,.16)' };
-var ART = {
-  book: '<path d="M60 26c-12-8-28-9-42-4v52c14-5 30-4 42 4 12-8 28-9 42-4V22c-14-5-30-4-42 4z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path d="M60 26v52" stroke="#fff" stroke-width="2.4"/><path class="pg" d="M60 26c10-6 22-7 34-4v48c-12-3-24-2-34 4z" fill="#FF6600"/><path d="M26 36h22M26 44h22M26 52h16" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".7"/><g class="spk" fill="#FF8A3D"><path d="M98 10l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M14 12l1.5 3.5L19 17l-3.5 1.5L14 22l-1.5-3.5L9 17l3.5-1.5z"/></g>',
-  shop: '<path d="M16 82h88" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".5"/><rect x="22" y="34" width="76" height="48" rx="4" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M18 34h84l-7-16H25z" fill="#FF6600"/><path d="M40 18l-3 16M60 18v16M80 18l3 16" stroke="#fff" stroke-width="3" opacity=".85"/><rect x="51" y="54" width="18" height="28" rx="2" fill="#FF8A3D"/><circle cx="65" cy="69" r="1.6" fill="#0B0A09"/><rect x="28" y="44" width="16" height="14" rx="2" fill="rgba(255,255,255,.16)" stroke="#fff" stroke-width="1.8"/><rect x="76" y="44" width="16" height="14" rx="2" fill="rgba(255,255,255,.16)" stroke="#fff" stroke-width="1.8"/><rect x="51" y="41" width="18" height="8" rx="2" fill="#fff"/><path d="M54 45h12" stroke="#FF6600" stroke-width="2" stroke-linecap="round"/>',
-  site: '<rect x="14" y="12" width="92" height="66" rx="8" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M14 26h92" stroke="#fff" stroke-width="2.4"/><circle cx="22" cy="19" r="2" fill="#FF6600"/><circle cx="29" cy="19" r="2" fill="#fff"/><rect class="pulse" x="22" y="33" width="76" height="18" rx="4" fill="#FF6600"/><path d="M28 40h30M28 45h20" stroke="#0B0A09" stroke-width="2.4" stroke-linecap="round"/><rect x="22" y="56" width="22" height="15" rx="3" fill="rgba(255,255,255,.18)"/><rect x="49" y="56" width="22" height="15" rx="3" fill="rgba(255,255,255,.18)"/><rect x="76" y="56" width="22" height="15" rx="3" fill="rgba(255,255,255,.18)"/>',
-  spiff: '<rect x="14" y="14" width="64" height="50" rx="6" fill="#2A2420" stroke="#fff" stroke-width="2" opacity=".45"/><path d="M14 25h64" stroke="#fff" stroke-width="2" opacity=".45"/><path d="M22 34h30M22 41h40M22 48h24" stroke="#fff" stroke-width="2" opacity=".35" stroke-linecap="round"/><rect x="44" y="28" width="64" height="52" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M44 40h64" stroke="#fff" stroke-width="2.4"/><rect x="51" y="46" width="50" height="14" rx="3" fill="#FF6600"/><rect x="51" y="64" width="23" height="10" rx="2" fill="rgba(255,255,255,.2)"/><rect x="78" y="64" width="23" height="10" rx="2" fill="rgba(255,255,255,.2)"/><g class="spk" fill="#FF8A3D"><path d="M106 18l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M38 70l1.5 3.5 3.5 1.5-3.5 1.5L38 80l-1.5-3.5L33 75l3.5-1.5z"/></g>',
-  peek: '<rect x="20" y="20" width="80" height="56" rx="8" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M20 32h80" stroke="#fff" stroke-width="2.4"/><rect x="28" y="40" width="64" height="14" rx="3" fill="#FF6600"/><path d="M28 62h40M28 68h26" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".6"/><g class="float"><circle cx="86" cy="62" r="13" fill="#0B0A09" stroke="#FF8A3D" stroke-width="3"/><path d="M95 71l10 10" stroke="#FF8A3D" stroke-width="4" stroke-linecap="round"/><path d="M80 62q6-6 12 0q-6 6-12 0z" fill="#fff"/><circle cx="86" cy="62" r="2" fill="#0B0A09"/></g>',
-  address: '<rect x="57" y="34" width="6" height="50" rx="2" fill="#fff"/><path d="M20 20h66l12 10-12 10H20z" fill="#FF6600"/><text x="54" y="34" font-size="12" font-weight="700" fill="#0B0A09" text-anchor="middle" font-family="Sora,sans-serif">www.</text><path d="M78 56h22l-6 6 6 6H78z" fill="#fff"/><path d="M44 84h32" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".5"/>',
-  host: '<path class="float" d="M30 52a14 14 0 0 1 4-27 20 20 0 0 1 38-4 16 16 0 0 1 18 31z" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="2.2"/><path d="M44 60l16-14 16 14v22H44z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><rect class="glow" x="54" y="64" width="12" height="10" rx="1.5" fill="#FF8A3D"/><path d="M92 54l-8 14h7l-4 12 11-16h-7l4-10z" fill="#FF6600"/>',
-  addons: '<rect x="12" y="20" width="62" height="52" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M12 31h62" stroke="#fff" stroke-width="2.4"/><path d="M20 40h30M20 47h40M20 54h22" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".55"/><g class="pop1"><rect x="80" y="12" width="26" height="22" rx="5" fill="#FF6600"/><circle cx="87" cy="20" r="3" fill="#0B0A09"/><path d="M82 32l7-6 5 4 4-3 8 5" stroke="#0B0A09" stroke-width="2" fill="none"/></g><g class="pop2"><rect x="80" y="38" width="26" height="20" rx="5" fill="#fff"/><path d="M85 45h16M85 51h10" stroke="#0B0A09" stroke-width="2.2" stroke-linecap="round"/></g><g class="pop3"><rect x="80" y="62" width="26" height="22" rx="5" fill="#FF8A3D"/><path d="M80 69h26" stroke="#0B0A09" stroke-width="2"/><path d="M88 76l3 3 6-6" stroke="#0B0A09" stroke-width="2.2" fill="none" stroke-linecap="round"/></g>',
-  camera: '<rect x="18" y="30" width="84" height="50" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M40 30l6-10h28l6 10" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><circle cx="60" cy="55" r="17" fill="#0B0A09" stroke="#fff" stroke-width="2.4"/><circle cx="60" cy="55" r="9" fill="#FF6600"/><circle cx="56" cy="51" r="3" fill="#fff" opacity=".8"/><rect x="86" y="37" width="9" height="6" rx="2" fill="#FF8A3D"/><g class="flash" stroke="#FF8A3D" stroke-width="2.6" stroke-linecap="round"><path d="M104 18l6-6M108 28h8M96 12V4"/></g>',
-  video: '<rect x="36" y="8" width="48" height="76" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><rect x="41" y="17" width="38" height="56" rx="4" fill="#FF6600"/><path class="pulse" d="M54 36v20l17-10z" fill="#fff"/><g fill="#fff" opacity=".85"><rect x="6" y="28" width="22" height="36" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M10 34h4M10 42h4M10 50h4M10 58h4"/></g><g class="spk" fill="#FF8A3D"><path d="M100 22l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>',
-  social: '<rect x="38" y="10" width="44" height="74" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><rect x="43" y="19" width="34" height="34" rx="4" fill="rgba(255,255,255,.16)"/><circle cx="54" cy="30" r="5" fill="#FF8A3D"/><path d="M43 50l10-8 8 6 6-4 10 6" stroke="#fff" stroke-width="2" fill="none"/><path d="M45 60h20M45 66h28" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".6"/><g class="hearts" fill="#FF6600"><path class="h1" d="M94 40c-4-6-12-2-8 4l8 8 8-8c4-6-4-10-8-4z"/><path class="h2" d="M24 30c-3-4-9-1-6 3l6 6 6-6c3-4-3-7-6-3z"/><path class="h3" d="M100 18c-2.5-3.5-7.5-1-5 2.5l5 5 5-5c2.5-3.5-2.5-6-5-2.5z"/></g>',
-  google: '<path d="M10 30l30-10 40 10 30-10v52l-30 10-40-10-30 10z" fill="#2A2420" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M40 20v52M80 30v52" stroke="#fff" stroke-width="1.6" opacity=".4"/><path d="M14 50q24-10 44 4t48-6" stroke="#FF8A3D" stroke-width="2" fill="none" opacity=".6" stroke-dasharray="3 4"/><g class="bounce"><path d="M60 64s-16-16-16-27a16 16 0 0 1 32 0c0 11-16 27-16 27z" fill="#FF6600"/><circle cx="60" cy="37" r="6.5" fill="#fff"/></g>',
-  stars: '<path d="M22 16h76a8 8 0 0 1 8 8v20a8 8 0 0 1-8 8H58l-10 10V52H22a8 8 0 0 1-8-8V24a8 8 0 0 1 8-8z" fill="#2A2420" stroke="#fff" stroke-width="2.2"/><path d="M28 30h48M28 38h32" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".6"/><g fill="#FF6600"><path d="M18 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L8.5 77l6.5-1z"/><path d="M41 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L31.5 77l6.5-1z"/><path d="M64 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L54.5 77l6.5-1z"/><path d="M87 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L77.5 77l6.5-1z"/></g><path class="pulse" d="M110 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5-4.8-4.5 6.5-1z" fill="#fff"/>',
-  robot: '<path d="M60 10v10" stroke="#fff" stroke-width="2.4"/><circle class="glow" cx="60" cy="9" r="4" fill="#FF6600"/><rect x="36" y="20" width="48" height="34" rx="10" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><circle class="blink" cx="50" cy="36" r="5" fill="#FF8A3D"/><circle class="blink" cx="70" cy="36" r="5" fill="#FF8A3D"/><path d="M52 46q8 5 16 0" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/><rect x="42" y="58" width="36" height="26" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M78 66l14-6" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><g class="float"><rect x="90" y="48" width="22" height="16" rx="3" fill="#FF6600"/><path d="M90 50l11 8 11-8" stroke="#0B0A09" stroke-width="2" fill="none"/></g>',
-  brand: '<path d="M38 20l12-8h20l12 8 14 14-10 10-6-6v44H40V38l-6 6-10-10z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><circle cx="60" cy="46" r="11" fill="#FF6600"/><path d="M55 46h10M60 41v10" stroke="#0B0A09" stroke-width="2.6" stroke-linecap="round"/><g class="float"><circle cx="100" cy="66" r="7" fill="#FF6600"/><circle cx="104" cy="80" r="6" fill="#fff"/><circle cx="16" cy="74" r="7" fill="#FF8A3D"/></g>',
-  search: '<rect x="30" y="8" width="44" height="74" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M38 22h28" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".6"/><g class="float"><circle cx="76" cy="50" r="18" fill="rgba(11,10,9,.85)" stroke="#FF6600" stroke-width="4"/><path d="M89 63l14 14" stroke="#FF6600" stroke-width="6" stroke-linecap="round"/><path d="M76 59s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z" fill="#fff"/></g>',
-  sad: '<path d="M16 82h88" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".4"/><rect x="26" y="34" width="68" height="48" rx="4" fill="#2A2420" stroke="#fff" stroke-width="2.2" opacity=".7"/><path d="M22 34h76l-6-14H28z" fill="#5A524B"/><rect x="50" y="54" width="20" height="28" rx="2" fill="#3B342F"/><path d="M38 46l8 8M46 46l-8 8M74 46l8 8M82 46l-8 8" stroke="#fff" stroke-width="2" opacity=".5"/><g class="bounce"><circle cx="96" cy="20" r="13" fill="#FF6600"/><text x="96" y="26" font-size="17" font-weight="800" fill="#0B0A09" text-anchor="middle" font-family="Sora,sans-serif">?</text></g>',
-  grow: '<path d="M38 64h44l-6 20H44z" fill="#FF6600"/><path d="M60 64V36" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path class="leafL" d="M60 48c-10 0-16-6-17-14 9 0 16 5 17 14z" fill="#FF8A3D"/><path class="leafR" d="M60 40c8-1 14-7 14-15-8 1-14 6-14 15z" fill="#FF8A3D"/><g class="rise"><path d="M92 50V14" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M84 22l8-8 8 8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>',
-  clock: '<circle cx="54" cy="48" r="32" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M54 48V28M54 48l14 8" stroke="#FF6600" stroke-width="3.4" stroke-linecap="round"/><circle cx="54" cy="48" r="3" fill="#fff"/><path class="glow" d="M100 18a12 12 0 1 0 8 20 10 10 0 1 1-8-20z" fill="#FF8A3D"/><g class="spk" fill="#fff"><circle cx="92" cy="50" r="1.6"/><circle cx="108" cy="56" r="1.2"/></g>',
-  heart: '<path class="beat" d="M60 80S22 58 22 34a18 18 0 0 1 38-6 18 18 0 0 1 38 6c0 24-38 46-38 46z" fill="#FF6600"/><path d="M40 34a8 8 0 0 1 8-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".8"/><g class="spk" fill="#FF8A3D"><path d="M104 12l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M14 58l1.5 3.5L19 63l-3.5 1.5L14 68l-1.5-3.5L9 63l3.5-1.5z"/></g>',
-  phone: '<rect x="40" y="10" width="40" height="72" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M53 44l5 5 10-10" stroke="#FF6600" stroke-width="3" fill="none"/><circle cx="60" cy="72" r="3" fill="#fff"/><g class="ring" stroke="#FF8A3D" stroke-width="2.6" fill="none" stroke-linecap="round"><path d="M88 30a14 14 0 0 1 0 20"/><path d="M95 24a24 24 0 0 1 0 32"/><path d="M32 30a14 14 0 0 0 0 20"/><path d="M25 24a24 24 0 0 0 0 32"/></g>',
-  calendar: '<rect x="20" y="18" width="80" height="64" rx="8" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M20 34h80" stroke="#fff" stroke-width="2.4"/><path d="M40 12v12M80 12v12" stroke="#fff" stroke-width="3" stroke-linecap="round"/><g fill="rgba(255,255,255,.2)"><rect x="30" y="42" width="12" height="10" rx="2"/><rect x="54" y="42" width="12" height="10" rx="2"/><rect x="30" y="60" width="12" height="10" rx="2"/><rect x="54" y="60" width="12" height="10" rx="2"/></g><g class="pop1"><rect x="76" y="56" width="16" height="16" rx="3" fill="#FF6600"/><path d="M79 64l3 3 7-7" stroke="#0B0A09" stroke-width="2.4" fill="none" stroke-linecap="round"/></g>',
-  trophy: '<path d="M42 14h36v20a18 18 0 0 1-36 0z" fill="#FF6600"/><path d="M42 20H30a10 10 0 0 0 12 14M78 20h12a10 10 0 0 1-12 14" stroke="#FF6600" stroke-width="4" fill="none"/><path d="M60 52v14" stroke="#fff" stroke-width="5"/><rect x="44" y="66" width="32" height="10" rx="3" fill="#fff"/><path d="M60 22l2.6 5.2 5.7.8-4.1 4 1 5.6-5.2-2.7-5.2 2.7 1-5.6-4.1-4 5.7-.8z" fill="#0B0A09"/><g class="spk" fill="#FF8A3D"><path d="M100 14l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M18 50l1.5 3.5L23 55l-3.5 1.5L18 60l-1.5-3.5L13 55l3.5-1.5z"/></g>',
-  people: '<circle cx="36" cy="36" r="11" fill="#fff"/><path d="M16 78a20 20 0 0 1 40 0z" fill="#fff"/><circle cx="84" cy="36" r="11" fill="#FF8A3D"/><path d="M64 78a20 20 0 0 1 40 0z" fill="#FF8A3D"/><circle class="bounce" cx="60" cy="30" r="13" fill="#FF6600"/><path d="M36 80a24 24 0 0 1 48 0z" fill="#FF6600"/>',
-  mega: '<path d="M24 40h14l38-20v52L38 52H24z" fill="#FF6600" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M30 52l6 22h10l-4-22" fill="#2A2420" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><g class="ring" stroke="#FF8A3D" stroke-width="2.6" fill="none" stroke-linecap="round"><path d="M86 36a14 14 0 0 1 0 20"/><path d="M94 28a26 26 0 0 1 0 36"/></g>',
-  money: '<rect x="16" y="28" width="72" height="42" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><circle cx="52" cy="49" r="11" fill="#FF6600"/><text x="52" y="54" font-size="14" font-weight="800" fill="#0B0A09" text-anchor="middle" font-family="Sora,sans-serif">$</text><g class="rise"><circle cx="98" cy="62" r="10" fill="#FF8A3D"/><circle cx="104" cy="40" r="8" fill="#fff"/><circle cx="96" cy="22" r="6" fill="#FF6600"/></g>',
-  chat: '<path d="M14 18h60a8 8 0 0 1 8 8v20a8 8 0 0 1-8 8H40l-12 10V54H14a8 8 0 0 1-8-8V26a8 8 0 0 1 8-8z" fill="#FF6600"/><path d="M20 32h40M20 40h26" stroke="#0B0A09" stroke-width="2.6" stroke-linecap="round"/><path d="M106 40H58a8 8 0 0 0-8 8v16a8 8 0 0 0 8 8h22l10 8v-8h16a8 8 0 0 0 8-8V48a8 8 0 0 0-8-8z" fill="#2A2420" stroke="#fff" stroke-width="2.2"/><path d="M62 54h34M62 62h22" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>',
-  food: '<path d="M18 50h84a42 30 0 0 1-84 0z" fill="#FF6600"/><path d="M14 50h92" stroke="#fff" stroke-width="3" stroke-linecap="round"/><g class="steam" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".7"><path d="M44 40q-6-8 0-16t0-16"/><path d="M60 40q-6-8 0-16t0-16"/><path d="M76 40q-6-8 0-16t0-16"/></g>',
-  salon: '<circle cx="38" cy="66" r="12" fill="none" stroke="#fff" stroke-width="3"/><circle cx="82" cy="66" r="12" fill="none" stroke="#fff" stroke-width="3"/><path d="M46 57l38-46M74 57L36 11" stroke="#FF6600" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="36" r="3.4" fill="#fff"/><g class="spk" fill="#FF8A3D"><path d="M100 28l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>',
-  tools: '<path d="M30 80l38-38" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path d="M62 30l16-16 16 16-10 4-10 10z" fill="#FF6600"/><path d="M70 36l18 18" stroke="#2A2420" stroke-width="2"/><path d="M86 66l14 14M82 70l8-8" stroke="#FF8A3D" stroke-width="5" stroke-linecap="round"/>',
-  car: '<path d="M14 62v-10l12-18h52l14 18h8a6 6 0 0 1 6 6v4z" fill="#FF6600"/><path d="M32 38h20v14H24zM58 38h18l10 14H58z" fill="#2A2420"/><circle cx="34" cy="64" r="9" fill="#0B0A09" stroke="#fff" stroke-width="3"/><circle cx="86" cy="64" r="9" fill="#0B0A09" stroke="#fff" stroke-width="3"/><path class="dash" d="M4 76h112" stroke="#fff" stroke-width="2.4" stroke-dasharray="10 8" opacity=".5"/>',
-  gym: '<rect x="22" y="30" width="10" height="34" rx="3" fill="#FF6600"/><rect x="88" y="30" width="10" height="34" rx="3" fill="#FF6600"/><rect x="12" y="38" width="10" height="18" rx="3" fill="#fff"/><rect x="98" y="38" width="10" height="18" rx="3" fill="#fff"/><rect x="32" y="44" width="56" height="6" rx="3" fill="#fff"/><g class="spk" fill="#FF8A3D"><path d="M60 14l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>',
-  bag: '<path d="M26 34h68l-6 48H32z" fill="#FF6600"/><path d="M44 40V28a16 16 0 0 1 32 0v12" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round"/><path class="beat" d="M60 70s-11-7-11-14a6 6 0 0 1 11-3 6 6 0 0 1 11 3c0 7-11 14-11 14z" fill="#fff"/>',
-  shield: '<path d="M60 10l38 14v22c0 20-16 34-38 40-22-6-38-20-38-40V24z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path class="pop1" d="M44 48l11 11 22-22" stroke="#FF6600" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
-  oops: '<path d="M60 12l46 72H14z" fill="#FF6600" stroke-linejoin="round"/><path d="M60 38v22" stroke="#0B0A09" stroke-width="6" stroke-linecap="round"/><circle cx="60" cy="71" r="4" fill="#0B0A09"/>'
+/* ============================== grow: request filter, cold call sheet, client onboarding, swipe-to-close ============================== */
+IC.plus = '<path d="M12 5v14M5 12h14"/>';
+IC.spark = '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>';
+IC.star = '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>';
+IC.vid = '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>';
+IC.brush = '<path d="M14 4l6 6-9 9H5v-6z"/><path d="M12 6l6 6"/>';
+IC.ig = '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r=".6"/>';
+function tickSvg(){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" pathLength="1"/></svg>'; }
+function ownerP(){ return D.TEAM.filter(function(p){ return p.dbRole === 'owner'; })[0] || { name: 'Robert' }; }
+function nrm(s){ return String(s || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9.\s]/g, ' ').replace(/\s+/g, ' ').trim(); }
+
+/* ---------------------------------------------------------------- request filter ----
+   Type what you want in plain words: "nail salons in Mandeville with no website and an email".
+   Everything runs on the phone against leads already loaded; nothing is sent anywhere. */
+var RQ_SYN = [
+  [/^(restaurants?|food|eat|eateries|eatery|dining|diners?|grills?)$/, /restaurant|food|grill|cafe|diner|pizza|bistro|kitchen|eatery|bbq|barbecue|sushi|taco|mexican|italian|seafood|burger|deli|wings|po.?boy|crawfish/i, 'Restaurants'],
+  [/^(salons?)$/, /salon|nail|hair|beauty|spa|barber|lash|brow|wax/i, 'Salons'],
+  [/^(nails?)$/, /nail/i, 'Nails'], [/^(hair|hairdressers?|stylists?)$/, /hair|salon|barber|styl/i, 'Hair'], [/^(barbers?|barbershops?)$/, /barber/i, 'Barbers'],
+  [/^(beauty)$/, /beauty|salon|nail|lash|brow|spa|cosmet|esthet/i, 'Beauty'], [/^(spas?|massages?)$/, /spa|massage/i, 'Spas'],
+  [/^(auto|cars?|mechanics?|automotive|tires?|body ?shops?)$/, /auto|car |cars|tire|mechanic|body shop|collision|oil change|transmission|motor/i, 'Auto'],
+  [/^(plumbers?|plumbing)$/, /plumb/i, 'Plumbers'], [/^(electricians?|electrical)$/, /electric/i, 'Electricians'], [/^(roofers?|roofing)$/, /roof/i, 'Roofers'],
+  [/^(hvac|ac|heating|cooling)$/, /hvac|air cond|heating|cooling|a\/c/i, 'HVAC'],
+  [/^(contractors?|builders?|construction|remodel(ing|ers)?|renovations?|handym[ae]n)$/, /contract|construct|remodel|builder|renovat|handyman|cabinet|flooring|painting|painter/i, 'Contractors'],
+  [/^(painters?|painting)$/, /paint/i, 'Painters'], [/^(landscapers?|landscaping|lawn|lawncare|trees?)$/, /landscap|lawn|tree|garden|irrigat/i, 'Landscaping'],
+  [/^(cleaners?|cleaning|maids?|janitorial)$/, /clean|maid|janitor|pressure wash/i, 'Cleaning'], [/^(dentists?|dental)$/, /dent/i, 'Dentists'],
+  [/^(doctors?|clinics?|medical|health|healthcare)$/, /doctor|clinic|medical|health|physician|urgent care|pediatric|therap/i, 'Medical'], [/^(chiropractors?|chiro)$/, /chiro/i, 'Chiropractors'],
+  [/^(lawyers?|attorneys?|legal|law)$/, /law|attorney|legal/i, 'Lawyers'], [/^(realtors?|realty)$/, /real estate|realt/i, 'Real estate'],
+  [/^(gyms?|fitness|yoga|pilates|crossfit|trainers?)$/, /gym|fitness|yoga|pilates|crossfit|martial|boxing|training|dance/i, 'Fitness'],
+  [/^(churches|church|ministry|ministries)$/, /church|ministr|worship/i, 'Churches'], [/^(bakery|bakeries|bakers?|desserts?|donuts?|cakes?)$/, /bak|donut|dessert|cake|cookie|sweet/i, 'Bakeries'],
+  [/^(coffee|cafes?|coffeeshops?)$/, /coffee|cafe|espresso|tea/i, 'Coffee'], [/^(boutiques?|clothing|apparel|fashion)$/, /boutique|cloth|apparel|fashion|shoe|jewel/i, 'Boutiques'],
+  [/^(shops?|stores?|retail)$/, /shop|store|boutique|retail|market|gift/i, 'Shops'], [/^(pets?|vets?|veterinar(y|ians?)|groomers?|grooming|dogs?)$/, /pet|vet|groom|animal|dog|kennel/i, 'Pets'],
+  [/^(insurance)$/, /insur/i, 'Insurance'], [/^(photographers?|photography)$/, /photo/i, 'Photographers'], [/^(florists?|flowers?)$/, /flor|flower/i, 'Florists'],
+  [/^(daycares?|childcare|preschools?)$/, /daycare|child care|preschool|learning center/i, 'Daycares'], [/^(pest|exterminators?)$/, /pest|extermin/i, 'Pest control'],
+  [/^(pools?)$/, /pool/i, 'Pools'], [/^(tattoos?)$/, /tattoo/i, 'Tattoo'], [/^(events?|venues?|weddings?)$/, /event|venue|wedding|party|reception/i, 'Events'],
+  [/^(caterers?|catering)$/, /cater/i, 'Catering'], [/^(trucks?)$/, /truck/i, 'Food trucks'], [/^(bars?|pubs?|breweries|brewery|taverns?|lounges?)$/, /\bbar\b|pub|brew|tavern|lounge|wine|saloon/i, 'Bars'],
+  [/^(hotels?|motels?|inns?|lodging)$/, /hotel|inn|motel|lodg|bed and breakfast/i, 'Hotels'], [/^(tutors?|tutoring|schools?)$/, /tutor|school|learning|academy/i, 'Schools'],
+  [/^(accountants?|accounting|cpas?|tax|bookkeepers?)$/, /account|tax|bookkeep|cpa/i, 'Accountants'], [/^(movers?|moving)$/, /moving|movers/i, 'Movers'], [/^(storage)$/, /storage/i, 'Storage']
+];
+var RQ_STOP = ' a an the and or of in at on for to with that which who are is be show me find get give list all any our leads lead businesses business places place companies company ones people them their there please just some near around from by i want see need who what where ';
+var RQ_EX = ['No website in Covington', 'Salons with an email', 'Not contacted within 5 miles', 'Talked on a cold call', 'Weak website restaurants', 'Replied'];
+function rqOn(){ return !!(LV.req && LV.req.parts.length); }
+function rqParse(text){
+  var s = ' ' + nrm(text) + ' ', parts = [], R = { parts: parts, sort: null, limit: 0 };
+  if (!s.trim()) return null;
+  var take = function(re, fn){ var m = s.match(re); if (!m) return false; s = s.replace(re, ' '); fn(m); return true; };
+  var add = function(key, label, test){ for (var i = parts.length - 1; i >= 0; i--) if (parts[i].key === key) parts.splice(i, 1); parts.push({ key: key, label: label, test: test }); };
+  take(/ (top|first|only|just) (\d{1,3}) /, function(m){ R.limit = +m[2]; add('lim', 'Top ' + m[2], function(){ return true; }); });
+  take(/ (no|without|missing|dont have|doesnt have|lacks?|lacking|needs?|needing)( a| an| any)? (web ?sites?|sites?) /, function(){ add('ws', 'No website', function(b){ return b.ws === 'none'; }); }) ||
+  take(/ (only (on )?facebook|facebook only|just facebook) /, function(){ add('ws', 'Facebook only', function(b){ return /facebook\.com/i.test(b.site || ''); }); }) ||
+  take(/ (bad|weak|old|outdated|ugly|poor|slow|crappy|terrible|broken|low score)( web ?sites?| sites?)? /, function(){ add('ws', 'Weak website', function(b){ return b.ws === 'has' && b.q && b.q.score < 60; }); }) ||
+  take(/ (needs? (a )?check|unsure|unclear|not sure) /, function(){ add('ws', 'Needs a check', function(b){ return b.ws === 'check'; }); }) ||
+  take(/ (has|have|with|got)( a| an)? (web ?sites?|sites?) /, function(){ add('ws', 'Has a website', function(b){ return b.ws === 'has'; }); });
+  take(/ (no|without|missing) e ?mails?( address(es)?)? /, function(){ add('em', 'No email', function(b){ return !b.email; }); }) ||
+  take(/ ((with|has|have|got)( an?)? e ?mails?( address(es)?)?|emailable) /, function(){ add('em', 'Has email', function(b){ return !!b.email; }); });
+  take(/ (no|without) (phones?|numbers?|phone numbers?) /, function(){ add('ph', 'No phone', function(b){ return !b.phone; }); }) ||
+  take(/ (with|has|have|got)( an?)? (phones?|numbers?|phone numbers?) /, function(){ add('ph', 'Has phone', function(b){ return !!b.phone; }); });
+  take(/ (no|without|not on) (instagram|insta|ig) /, function(){ add('ig', 'No Instagram', function(b){ return !b.ig; }); }) ||
+  take(/ (on|with|has|have) (instagram|insta|ig) /, function(){ add('ig', 'On Instagram', function(b){ return !!b.ig; }); });
+  take(/ (on|with|has|have) facebook /, function(){ add('fb', 'On Facebook', function(b){ return !!b.fb; }); });
+  take(/ (owner known|know(n)? (the )?owners?|owners? names?|with (an? )?owners? name) /, function(){ add('ow', 'Owner known', function(b){ return !!b.owner; }); });
+  take(/ (not|never|un) ?(been )?(contacted|reached|touched|called|emailed) | (fresh|untouched|brand new|new leads?) /, function(){ add('st', 'Not contacted', function(b){ return !b.status && !b.call && b.pipe !== 'skipped'; }); }) ||
+  take(/ (replied|replies|responded|wrote back|interested) /, function(){ add('st', 'Replied', function(b){ return !!b.replied; }); }) ||
+  take(/ (no answer|didnt answer|didnt pick up|voicemails?) /, function(){ add('st', 'No answer', function(b){ return b.call === 'noanswer'; }); }) ||
+  take(/ (talked( to| with)?|picked up|answered)( on (a |the )?(cold )?calls?)? /, function(){ add('st', 'Talked', function(b){ return b.call === 'answered'; }); }) ||
+  take(/ on (my |the |a )?call sheets? /, function(){ add('st', 'On call sheet', function(b){ return b.call === 'sheet'; }); }) ||
+  take(/ (cold ?called|cold calls?|called) /, function(){ add('st', 'Cold called', function(b){ return b.call === 'answered' || b.call === 'noanswer'; }); }) ||
+  take(/ (in outreach|being emailed|emailed) /, function(){ add('st', 'In outreach', function(b){ return b.status === 'outreach'; }); }) ||
+  take(/ follow ?ups? /, function(){ add('st', 'Follow ups', function(b){ return b.status === 'followup'; }); }) ||
+  take(/ contacted /, function(){ add('st', 'Contacted', function(b){ return !!b.status || !!b.call; }); }) ||
+  take(/ clients? /, function(){ add('st', 'Clients', function(b){ return b.status === 'client'; }); }) ||
+  take(/ (ignored|skipped) /, function(){ add('st', 'Ignored', function(b){ return b.pipe === 'skipped'; }); }) ||
+  take(/ flagged /, function(){ add('st', 'Flagged', function(b){ return b.flag; }); });
+  take(/ (unassigned|not assigned) /, function(){ add('who', 'Unassigned', function(b){ return !b.assignee; }); }) ||
+  take(/ (mine|my leads|my own|assigned to me) /, function(){ add('who', 'Mine', function(b){ return b.assignee === ME.id || mineToo(b) || b.calledBy === ME.id; }); });
+  D.TEAM.forEach(function(p){ var fn = nrm(first(p.name)); if (!fn || fn.length < 3 || p.id === ME.id) return;
+    take(new RegExp(' (assigned to |for )?' + fn + 's? '), function(){ add('who', first(p.name) + '’s', function(b){ return b.assignee === p.id || b.calledBy === p.id || b.touchedBy === p.id; }); }); });
+  take(/ (within|under|less than|inside) (\d+(\.\d+)?) ?(mi|miles?) | (\d+(\.\d+)?) ?(mi|miles?)( away| radius| from me)? /, function(m){ var n = +(m[2] || m[5]); add('mi', 'Within ' + n + ' mi', function(b){ var d = b.dist != null ? b.dist : distOf(b); return d != null && d <= n; }); });
+  take(/ (closest|nearest) /, function(){ R.sort = 'dist'; add('sort', 'Closest', function(){ return true; }); });
+  take(/ (near ?by|close ?by|near me|close to me|around me|around here) /, function(){ add('mi', 'Within 5 mi', function(b){ var d = b.dist != null ? b.dist : distOf(b); return d != null && d <= 5; }); });
+  take(/ scores? (under|below|less than|lower than) (\d+) /, function(m){ var n = +m[2]; add('sc', 'Score under ' + n, function(b){ return b.ws === 'has' && b.q && b.q.score < n; }); }) ||
+  take(/ scores? (over|above|more than|higher than) (\d+) /, function(m){ var n = +m[2]; add('sc', 'Score over ' + n, function(b){ return b.ws === 'has' && b.q && b.q.score > n; }); });
+  // towns: longest names first so "Abita Springs" wins over a bare word
+  var towns = rqTowns(), hit = [];
+  towns.forEach(function(t){ var k = ' ' + nrm(t) + ' ', k2 = ' ' + nrm(t).replace(/^saint /, 'st ').replace(/^st\.? /, 'st ') + ' ';
+    if (s.indexOf(k) >= 0) { s = s.replace(k, ' '); hit.push(t); } else if (k2 !== k && s.indexOf(k2) >= 0) { s = s.replace(k2, ' '); hit.push(t); } });
+  s.split(' ').forEach(function(w){ if (w.length < 4) return; var m = towns.filter(function(t){ return nrm(t).split(' ')[0] === w && nrm(t).indexOf(' ') > 0; }); if (m.length === 1 && hit.indexOf(m[0]) < 0) { hit.push(m[0]); s = s.replace(' ' + w + ' ', ' '); } });
+  if (hit.length) add('town', hit.join(' or '), function(b){ return hit.indexOf(b.town) >= 0; });
+  // business types: plain words people use, then the categories the leads actually carry
+  var cats = rqCats(), ctests = [], clabels = [];
+  s = s.replace(/ real estate /, ' realtors ').replace(/ food trucks? /, ' trucks ').replace(/ auto (repair|shops?|body) /, ' auto ').replace(/ nail salons? /, ' nails ').replace(/ hair salons? /, ' hair ').replace(/ coffee shops? /, ' coffee ');
+  s.split(' ').forEach(function(w){ if (!w || RQ_STOP.indexOf(' ' + w + ' ') >= 0) return;
+    for (var i = 0; i < RQ_SYN.length; i++) if (RQ_SYN[i][0].test(w)) { ctests.push(RQ_SYN[i][1]); clabels.push(RQ_SYN[i][2]); s = s.replace(' ' + w + ' ', ' '); return; }
+    var stem = w.replace(/(ies)$/, 'y').replace(/(es|s)$/, ''); if (stem.length < 4) return;
+    var m = cats.filter(function(c){ return nrm(c).indexOf(stem) >= 0; });
+    if (m.length) { var set = m.slice(); ctests.push({ test: function(c){ return set.indexOf(c) >= 0; } }); clabels.push(w.charAt(0).toUpperCase() + w.slice(1)); s = s.replace(' ' + w + ' ', ' '); } });
+  if (ctests.length) add('cat', clabels.join(' or '), function(b){ return ctests.some(function(t){ return t.test(b.cat); }); });
+  // whatever is left is a name search
+  var rest = s.split(' ').filter(function(w){ return w && w.length > 1 && RQ_STOP.indexOf(' ' + w + ' ') < 0 && !/^(website|websites|site|sites|email|emails|phone|leads?)$/.test(w); });
+  if (rest.length && parts.length) { var words = rest.slice(); add('q', '“' + rest.join(' ') + '”', function(b){ var t = nrm(b.name + ' ' + b.cat + ' ' + b.town); return words.every(function(w){ return t.indexOf(w) >= 0; }); }); }
+  return R;
+}
+var RQC = { towns: null, cats: null, n: 0 };
+function rqFresh(){ if (RQC.n !== D.biz.length) { RQC.n = D.biz.length; RQC.towns = RQC.cats = null; } }
+function rqTowns(){ rqFresh(); if (!RQC.towns) { var o = {}; D.biz.forEach(function(b){ if (b.town) o[b.town] = 1; }); RQC.towns = Object.keys(o).sort(function(a, b){ return b.length - a.length; }); } return RQC.towns; }
+function rqCats(){ rqFresh(); if (!RQC.cats) { var o = {}; D.biz.forEach(function(b){ if (b.cat) o[b.cat] = 1; }); RQC.cats = Object.keys(o); } return RQC.cats; }
+function rqList(){
+  var R = LV.req, S = leadSets(), base = [].concat(S.new, S.followup, S.calls, S.working);
+  var ign = R.parts.some(function(p){ return p.label === 'Ignored'; });
+  var r = base.filter(function(b){ if (!ign && b.pipe === 'skipped') return false; for (var i = 0; i < R.parts.length; i++) if (!R.parts[i].test(b)) return false; return true; });
+  r.forEach(distOf);
+  var wsRank = { none: 0, check: 1, wait: 2, has: 3 };
+  r.sort(R.sort === 'dist' ? function(a, b){ return (a.dist == null ? 1e9 : a.dist) - (b.dist == null ? 1e9 : b.dist); } : function(a, b){ return !!b.replied - !!a.replied || wsRank[a.ws] - wsRank[b.ws] || (a.dist || 0) - (b.dist || 0); });
+  return R.limit ? r.slice(0, R.limit) : r;
+}
+function rqBar(){
+  if (!rqOn()) return LV.q ? '' : '<div class="rqsug" aria-label="Try asking">' + ic('spark', 2) + RQ_EX.map(function(q){ return '<button type="button" class="chip" data-act="rqtry" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>';
+  var n = rqList().length;
+  return '<div class="rqbar"><div class="rqn"><b>' + fmtN(n) + '</b> ' + (n === 1 ? 'lead matches' : 'leads match') + '<button type="button" class="rqx" data-act="rqclear">Clear</button></div><div class="chips wrap">' +
+    LV.req.parts.map(function(p){ return '<button type="button" class="chip on rqc" data-act="rqdrop" data-k="' + esc(p.key) + '" aria-label="Remove ' + esc(p.label) + '">' + esc(p.label) + ' <i>✕</i></button>'; }).join('') + '</div></div>';
+}
+function rqSet(q){ LV.q = q; LV.req = rqParse(q); LV.n = 40; var i = $('lq'); if (i && i.value !== q) i.value = q; refreshLeads(); }
+ACT.rqtry = function(a){ rqSet(a.getAttribute('data-q')); };
+ACT.rqclear = function(){ rqSet(''); var i = $('lq'); if (i) i.focus(); };
+ACT.rqdrop = function(a){ var k = a.getAttribute('data-k'); a.classList.add('bye');
+  setTimeout(function(){ rqSet(LV.req.parts.filter(function(p){ return p.key !== k; }).map(function(p){ return p.label.replace(/[“”]/g, '').replace(/’s$/, 's'); }).join(' ').toLowerCase()); }, 160); };
+
+/* ---------------------------------------------------------------- cold call sheet ---- */
+function mySheet(){ return D.biz.filter(function(b){ return b.call === 'sheet' && b.sheetBy === ME.id; }); }
+function calledToday(){ var t = dayStart(Date.now()); return D.biz.filter(function(b){ return b.calledBy === ME.id && b.calledAt >= t && (b.call === 'answered' || b.call === 'noanswer'); }); }
+function canCall(){ return ROLE !== 'viewer' && ROLE !== 'guest' && (isOwner() || can('work') || can('outreach')); }
+function callOut(b){ return D.OUT.filter(function(o){ return o.biz === b.id && /^call-/.test(o.variant); }).sort(function(x, y){ return x.step - y.step; }); }
+function callMail(step, outcome, ws, sender, caller){
+  var site = ws === 'has' ? 'a new website' : 'a website', who = !caller || caller === sender ? 'I' : 'My teammate ' + caller, main;
+  if (outcome === 'answered') main = 'Thanks for picking up earlier. Like ' + (who === 'I' ? 'I' : 'we') + ' said on the phone, I went ahead and built you ' + site + '.\nWhenever you wanna see it just hit me back and I\'ll send it over.';
+  else main = [who + ' tried giving you a call earlier but couldn\'t catch you. I went ahead and built you ' + site + '.\nIf you wanna check it out just hit me back.',
+    'Just bumping this up. The site I made for you is ready whenever you wanna see it.',
+    'Didn\'t wanna let this slip. I can send you a quick preview of it if that\'s easier.\nJust reply yes and it\'s yours to look at.',
+    'Last one from me. If now\'s not a good time no worries at all.\nThe site\'s ready whenever you are, just hit me back.'][Math.min(step, 4) - 1];
+  return { subject: outcome === 'answered' ? 'good talking with you' : 'tried calling you',
+    body: 'Hey,\n\n' + main + '\n\n' + sender + '\nLocal Lift Web · (985) 400 7595\n586 Jessica Way, Covington, LA 70435\n\nP.S. I\'m a local web designer reaching out to offer my services. If you don\'t want to hear from me again just reply stop and you won\'t hear from me again.' };
+}
+function callTag(b){
+  if (b.replied) return '<em class="hot">Replied</em> · ';
+  var o = callOut(b), sent = o.filter(function(x){ return x.status === 'sent'; }).length, live = o.filter(function(x){ return ['review', 'approved', 'sending'].indexOf(x.status) >= 0; }).length;
+  var e = !o.length ? (b.email ? '' : ' · no email') : live ? ' · email ' + Math.min(o.length, sent + 1) + ' of ' + o.length : ' · ' + sent + ' of ' + o.length + ' sent';
+  return '<em' + (b.call === 'answered' ? ' class="hot"' : '') + '>' + (b.call === 'answered' ? 'Talked' : 'No answer') + '</em>' + esc(e) + ' · ';
+}
+function callsHead(){
+  var me = mySheet().length, A = leadSets().calls, talk = 0, na = 0, rep = 0;
+  A.forEach(function(b){ if (b.replied) rep++; if (b.call === 'answered') talk++; else na++; });
+  return (canCall() ? '<button type="button" class="cshead" data-go="calls"><span class="csic">' + ic('phone', 2) + '</span><span class="t"><b>' + (me ? me + ' to call on your sheet' : 'Make a call sheet') + '</b><small>' +
+    (me ? 'Pick up where you left off' : '25 businesses nobody has reached yet, no website first') + '</small></span>' + ic('chev', 2) + '</button>' : '') +
+    (A.length ? '<div class="csstats"><div><b data-count="' + talk + '">' + talk + '</b>talked</div><div><b data-count="' + na + '">' + na + '</b>no answer</div><div><b data-count="' + rep + '">' + rep + '</b>replied</div></div>' : '');
+}
+var CSD = {}, CSH = null;
+VIEWS.calls = function(){
+  var wsRank = { none: 0, check: 1, wait: 2, has: 3 };
+  var to = mySheet().sort(function(a, b){ return wsRank[a.ws] - wsRank[b.ws] || (a.sheetAt || 0) - (b.sheetAt || 0) || a.name.localeCompare(b.name); }), done = calledToday().sort(function(a, b){ return b.calledAt - a.calledAt; });
+  var total = to.length + done.length, pct = total ? Math.round(done.length / total * 100) : 0;
+  var h = '<button class="backlink" type="button" data-go="leads">' + ic('back', 2.2) + 'Leads</button><div class="uhead"><h1 class="display uh1">Call sheet</h1>' +
+    (canCall() && total && to.length < 25 ? '<button class="btn sm ghost" data-act="csbuild" type="button">' + ic('plus', 2.2) + (to.length ? 'Refill to 25' : 'New sheet') + '</button>' : '') + '</div>';
+  if (!canCall()) return h + '<div class="lockmsg">' + ic('lock') + '<span>Your account can’t make calls. Ask Robert.</span></div>';
+  if (!total) return h + emptyBox(ILL.done, 'No call sheet yet', 'We pick 25 local businesses nobody has reached yet, the ones with no website first. Call down the list and tap what happened. The emails take care of themselves.',
+    '<button class="btn flame" data-act="csbuild" type="button">Make my call sheet</button>');
+  h += '<div class="csprog"><div class="csnum"><b data-count="' + done.length + '">0</b><span>of ' + total + ' called today</span></div><div class="cbar"><i style="width:' + pct + '%"></i></div>' +
+    '<p>' + (to.length ? 'Tap Call, then tell us how it went. No answer sends a short email and 3 follow-ups. Talked sends one email.' : 'Sheet done. Nice work. Refill it for more.') + '</p></div>';
+  if (to.length) h += '<div class="lab ulab">To call · ' + to.length + '</div><div class="cslist">' + to.map(csRow).join('') + '</div>';
+  if (done.length) h += '<div class="lab ulab">Called today · ' + done.length + '</div><div class="cslist">' + done.map(csDone).join('') + '</div>';
+  h += '<button class="btn ghost block" type="button" data-act="lfgo" data-f="calls" style="margin-top:14px">Every cold call and its emails</button>';
+  return h;
 };
-function art(k, cls){ return '<svg class="lpa ' + (cls || '') + '" viewBox="0 0 120 90" aria-hidden="true">' + (ART[k] || ART.book) + '</svg>'; }
+function csRow(b, i){
+  return '<div class="csrow' + (CSD[b.id] ? ' dialed' : '') + '" data-id="' + b.id + '" style="--i:' + Math.min(i, 14) + '"><div class="cstop"><span class="csn">' + (i + 1) + '</span>' +
+    '<button type="button" class="t" data-act="biz" data-id="' + b.id + '"><b>' + esc(b.name) + '</b><small>' + (b.ws === 'none' ? '<em class="hot">No website</em> · ' : '<em>' + esc(wsShort(b)) + '</em> · ') + esc([b.cat, b.town].filter(Boolean).join(' · ')) + '</small></button>' +
+    '<a class="cscall" href="' + esc(telOf(b)) + '" data-act="csdial" data-id="' + b.id + '" aria-label="Call ' + esc(b.name) + '">' + ic('phone', 2.1) + '</a></div>' +
+    '<div class="csbtns"><button class="btn sm ghost" data-act="cslog" data-o="noanswer" data-id="' + b.id + '" type="button">No answer</button><button class="btn sm ghost" data-act="cslog" data-o="answered" data-id="' + b.id + '" type="button">Talked</button>' +
+    '<button class="ibtn sm csx" data-act="csdrop" data-id="' + b.id + '" type="button" aria-label="Take ' + esc(b.name) + ' off the sheet">' + ic('x', 2) + '</button></div></div>';
+}
+function csDone(b){
+  return '<div class="csrow done" data-id="' + b.id + '"><div class="cstop"><span class="csn ok">' + tickSvg() + '</span><button type="button" class="t" data-act="biz" data-id="' + b.id + '"><b>' + esc(b.name) + '</b><small>' + callTag(b) + esc(hm(b.calledAt)) + '</small></button></div></div>';
+}
+ACT.csdial = function(a){ var id = a.getAttribute('data-id'); CSD[id] = Date.now(); var r = a.closest('.csrow'); if (r) r.classList.add('dialed'); };
+async function refetchBiz(ids){ var r = await sb.from('businesses').select(LIGHT).in('id', ids); if (r.error) { toast(niceErr(r.error), true); return []; } (r.data || []).forEach(upsertBiz); return r.data || []; }
+ACT.csbuild = async function(a){
+  if (a) a.disabled = true;
+  var r = await sb.rpc('build_call_sheet', { n: 25 });
+  if (r.error) { if (a) a.disabled = false; return toast(niceErr(r.error), true); }
+  var got = await sb.from('businesses').select(LIGHT).eq('call_status', 'sheet').eq('call_sheet_by', ME.id).limit(60);
+  (got.data || []).forEach(upsertBiz);
+  toast(r.data ? r.data + ' businesses on your sheet' : 'Nobody left to add right now'); buildNav();
+  if (view === 'calls') rerender(); else go('calls');
+};
+ACT.csadd = async function(a){ var b = B(a.getAttribute('data-id'));
+  var ok = await saveBiz(b, { call_status: 'sheet', call_sheet_by: ME.id, call_sheet_at: new Date().toISOString() }, b.name + ' is on your call sheet');
+  if (ok) { buildNav(); if (view === 'leads') refreshLeads(); }
+};
+ACT.csdrop = async function(a){ var b = B(a.getAttribute('data-id')), r = a.closest('.csrow'); if (r) r.classList.add('gone');
+  var x = await sb.rpc('drop_from_call_sheet', { b: b.id });
+  if (x.error) { if (r) r.classList.remove('gone'); return toast(niceErr(x.error), true); }
+  b.call = null; b.sheetBy = null; setTimeout(function(){ if (view === 'calls') rerender(); }, 260);
+  undoToast(b.name + ' is off your sheet', function(){ saveBiz(b, { call_status: 'sheet', call_sheet_by: ME.id, call_sheet_at: new Date().toISOString() }).then(function(){ if (view === 'calls') rerender(); }); });
+};
+function senderFirst(){ var ib = myInbox(); return first(ib && ib.status === 'connected' ? ME.name : ownerP().name); }
+ACT.cslog = function(a){ CSH = { id: a.getAttribute('data-id'), o: a.getAttribute('data-o') }; openSheet(csLogHtml(), 'sheet'); };
+ACT.csout = function(a){ CSH.o = a.getAttribute('data-o'); var n = $('csNote'), v = n ? n.value : '', c = $('csSend'), on = c ? c.checked : true; var p = $('sheetPanel'); p.innerHTML = '<div class="grab"></div>' + csLogHtml(); if ($('csNote')) $('csNote').value = v; if ($('csSend')) $('csSend').checked = on; };
+function csLogHtml(){
+  var b = B(CSH.id), ans = CSH.o === 'answered', mail = b.email && b.email.addr, blocked = b.replied || b.status === 'client' || b.pipe === 'skipped', h;
+  h = '<div class="eyebrow">Cold call</div><h2>' + esc(b.name) + '</h2><div class="useg two" role="tablist" aria-label="How it went">' +
+    [['noanswer', 'No answer'], ['answered', 'Talked']].map(function(t){ return '<button type="button" role="tab" aria-selected="' + (CSH.o === t[0]) + '" class="' + (CSH.o === t[0] ? 'on' : '') + '" data-act="csout" data-o="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+  h += '<label class="lb" for="csNote">Note, if any</label><textarea class="txt" id="csNote" rows="2" placeholder="' + (ans ? 'Wants to see the site Friday' : 'Left a voicemail') + '"></textarea>';
+  if (mail && !blocked) {
+    var m = callMail(1, CSH.o, b.ws, senderFirst(), first(ME.name));
+    h += '<label class="ucheck csmail"><input type="checkbox" id="csSend" checked><span>Email them at <b>' + esc(mail) + '</b></span></label>' +
+      '<div class="csplan">' + (ans ? '<div><i>1</i><span>“' + esc(m.subject) + '” goes out in the next send window</span></div>' :
+        '<div><i>1</i><span>“' + esc(m.subject) + '” in the next send window</span></div><div><i>2</i><span>Follow-up 2 days later</span></div><div><i>3</i><span>Another 4 days after that</span></div><div><i>4</i><span>Last one a week later</span></div>') +
+      '<p>' + (ans ? '' : 'Stops the moment they reply. ') + (can('outreach') || isOwner() ? 'Already approved, since you made the call.' : 'Waits in Outbox for Robert to approve.') + '</p></div>' +
+      '<details class="csprev"><summary>Read the first email</summary><div class="preview">' + esc(m.body) + '</div></details>';
+  } else h += '<p class="csnone">' + (blocked ? 'They’re already handled, so no emails go out.' : 'No email on file, so nothing sends. The call still lands in your Calls list.') + '</p>';
+  h += '<button class="btn flame block" data-act="cssave" type="button" style="margin-top:16px">Save call</button>';
+  return h;
+}
+ACT.cssave = async function(a){
+  a.disabled = true; var b = B(CSH.id), send = $('csSend') ? $('csSend').checked : false, o = CSH.o;
+  var r = await sb.rpc('log_call', { b: b.id, outcome: o, note: ($('csNote') || {}).value || null, send: send });
+  if (r.error) { a.disabled = false; return toast(niceErr(r.error), true); }
+  await refetchBiz([b.id]);
+  var ob = await sb.from('outbox').select('*').eq('business_id', b.id); (ob.data || []).forEach(function(r){ var x = byId(D.OUT, r.id); if (x) mapOut(r, x); else D.OUT.unshift(mapOut(r)); });
+  var x = r.data || {}, why = { off: '', no_email: ' No email on file.', no_inbox: ' No connected Gmail to send from yet.', opted_out: ' They opted out of email.', already_emailing: ' Their emails are already running.', handled: '' }[x.why] || '';
+  closeSheet('sheet');
+  var row = document.querySelector('.csrow[data-id="' + b.id + '"]'); if (row) row.classList.add('logged');
+  toast((o === 'answered' ? 'Logged. ' : 'Logged as no answer. ') + (x.emails ? (x.review ? 'Emails wait in Outbox for approval.' : o === 'answered' ? 'Your email goes out next send window.' : 'Email 1 goes out next send window.') : why.trim()));
+  delete CSD[b.id]; buildNav();
+  setTimeout(function(){ if (view === 'calls') rerender(); else if (view === 'leads') refreshLeads(); }, row ? 650 : 0);
+};
 
-/* ---------- what we teach ---------- */
-var LPS = [
-  { id: 'website', name: 'Website', art: 'site', one: 'A website is a business’s home on the internet.', like: 'Think of it like a shop you can visit from your couch.',
-    need: [['search', 'People look on their phones before they go anywhere.'], ['clock', 'A website stays open all day and all night, even while the owner sleeps.'], ['heart', 'It shows people the business is real and ready to help.']],
-    why: 'To help new people find the business, like it, and reach out.',
-    fix: ['People can’t find the business online', 'People think the business closed', 'The owner answers the same questions all day'],
-    oops: ['An old website can make a shop look closed', 'A slow or broken website makes people leave fast', 'It needs care, like a garden'],
-    helps: 'Getting found', best: 'Every local business', links: ['domain', 'hosting', 'photos', 'google'] },
-  { id: 'preview', name: 'Free Preview', art: 'peek', one: 'A free peek at what a business’s new website could look like.', like: 'Think of it like trying on shoes before you buy them.',
-    need: [['heart', 'Owners like to see something real before they decide.'], ['clock', 'Busy owners don’t have time to imagine it.'], ['grow', 'Seeing it makes the idea feel easy and exciting.']],
-    why: 'To let owners see their new website first, so saying yes feels safe.',
-    fix: ['“I can’t picture it”', '“I’m not sure it’s worth it”', 'Owners who were burned before'],
-    oops: ['Some owners think a free thing is a trick', 'A preview is not the finished website yet', 'It needs the owner’s real info and photos to finish'],
-    helps: 'Saying yes', best: 'Businesses with no website or an old one', links: ['website', 'refresh'] },
-  { id: 'refresh', name: 'Website Spiff Up', art: 'spiff', one: 'A spiff up makes an old website look new and work better.', like: 'Think of it like a fresh coat of paint and a new sign.',
-    need: [['sad', 'Old websites look like dusty old signs.'], ['phone', 'Old websites look tiny and hard to use on phones.'], ['heart', 'First looks matter a lot.']],
-    why: 'To make a tired website look fresh so people trust it again.',
-    fix: ['Looks old', 'Hard to use on a phone', 'Missing hours, prices or photos'],
-    oops: ['Owners may love their old site and feel nervous about change', 'Changing everything at once can confuse regulars', 'It shines most with good new photos'],
-    helps: 'Looking trustworthy', best: 'Businesses with an old website', links: ['website', 'photos', 'brand'] },
-  { id: 'domain', name: 'Web Address', art: 'address', one: 'A web address is the name people type to visit a website.', like: 'Think of it like a house address. No address, no visitors.',
-    need: [['search', 'People need a name they can type or tap.'], ['heart', 'A short, easy name is easy to remember.'], ['shield', 'Owning the name keeps someone else from taking it.']],
-    why: 'To give the website a name people can find and remember.',
-    fix: ['Long, messy links nobody remembers', 'Looking less official', 'Someone else grabbing the name'],
-    oops: ['If it is not renewed, the website disappears', 'The name you want might be taken', 'Hard to move if nobody knows the login'],
-    helps: 'Being found', best: 'Every website', links: ['website', 'hosting'] },
-  { id: 'hosting', name: 'Hosting and Care', art: 'host', one: 'Hosting keeps a website turned on. Care keeps it healthy.', like: 'Think of it like keeping the lights on and the floors clean.',
-    need: [['host', 'A website needs a place to live online.'], ['shield', 'Things online need checkups and fixes.'], ['clock', 'Busy owners don’t have time for computer chores.']],
-    why: 'So the website is always on, safe, and up to date.',
-    fix: ['Website going down', 'Old hours or prices staying up', 'Worrying about breaking something'],
-    oops: ['If it stops, the website goes dark', 'Updates take a little time each month', 'Cheap hosting can be slow'],
-    helps: 'Staying open online', best: 'Every website', links: ['website', 'domain', 'addons'] },
-  { id: 'addons', name: 'Website Add-ons', art: 'addons', one: 'Extra parts for a website, like a photo wall, a question form, or a booking button.', like: 'Think of it like adding a mailbox and a door bell to a house.',
-    need: [['camera', 'People want to see the work in pictures.'], ['chat', 'People like asking questions with a simple form.'], ['calendar', 'Booking online is easier than calling.']],
-    why: 'To let customers do more on the website by themselves.',
-    fix: ['Missed calls for simple bookings', 'No place to show off work', 'Messages getting lost'],
-    oops: ['Too many extras can make a website messy', 'Forms need someone to answer them fast', 'Booking only works if the calendar is kept up to date'],
-    helps: 'Making it easy to buy', best: 'Salons, contractors, coaches', links: ['website', 'robots'] },
-  { id: 'photos', name: 'Photography', art: 'camera', one: 'Beautiful pictures of the business, the food, the work and the people.', like: 'Think of it like a window people can peek through from far away.',
-    need: [['heart', 'People decide with their eyes first.'], ['shield', 'Real photos build more trust than fake ones.'], ['social', 'Good pictures make posts and websites shine.']],
-    why: 'To show the real business at its very best.',
-    fix: ['Dark, blurry phone pictures', 'Fake stock photos', 'Nothing good to post'],
-    oops: ['Photos get old when the menu or shop changes', 'Bad light or a messy room can spoil a photo', 'Owners need to pick a good time for the shoot'],
-    helps: 'Looking great', best: 'Restaurants, salons, shops, auto', links: ['video', 'social', 'website'] },
-  { id: 'video', name: 'Promo Videos', art: 'video', one: 'Short little movies that make people want to visit.', like: 'Think of it like a movie trailer for the business.',
-    need: [['social', 'Videos catch eyes while people scroll.'], ['heart', 'Moving pictures show how a place feels.'], ['people', 'Fun videos get shared with friends.']],
-    why: 'To grab attention fast and show what makes the place special.',
-    fix: ['People scroll right past still pictures', 'The vibe is hard to explain in words', 'Nothing fun to share'],
-    oops: ['A video has to grab people in the first second', 'Music and timing have to feel right', 'Old videos stop working over time'],
-    helps: 'Getting noticed', best: 'Restaurants, salons, gyms', links: ['photos', 'social'] },
-  { id: 'social', name: 'Social Media Care', art: 'social', one: 'Posting pictures and videos for a business on Instagram, so neighbors see it.', like: 'Think of it like the town square where everybody hangs out.',
-    need: [['people', 'Lots of people check Instagram every day.'], ['mega', 'Posting often keeps a business remembered.'], ['clock', 'Owners are too busy to post.']],
-    why: 'To keep the business in front of people again and again.',
-    fix: ['Empty or quiet pages', 'Forgetting to post', 'Posts that look messy'],
-    oops: ['Results grow slowly, like a plant', 'Posting has to happen often', 'It needs fresh photos and videos'],
-    helps: 'Being remembered', best: 'Food, beauty, fitness, shops', links: ['photos', 'video', 'brand'] },
-  { id: 'google', name: 'Google Business Profile', art: 'google', one: 'The business’s sign on the Google map.', like: 'Think of it like a big sign on the road that says “we’re right here.”',
-    need: [['search', 'People search “near me” on the map.'], ['phone', 'Hours, phone and directions are one tap away.'], ['stars', 'Stars and photos show up right there.']],
-    why: 'To help people nearby find the business and call or visit.',
-    fix: ['Wrong hours or phone number', 'Not showing up on the map', 'No photos on the listing'],
-    oops: ['Anyone can suggest changes to it', 'It needs updates when hours change', 'Bad reviews show up there too'],
-    helps: 'Getting found nearby', best: 'Every local business', links: ['reviews', 'photos', 'website'] },
-  { id: 'reviews', name: 'Reviews and Stars', art: 'stars', one: 'Notes from happy customers that tell others the business is great.', like: 'Think of it like gold stars on a chart at school.',
-    need: [['people', 'People trust other customers more than ads.'], ['grow', 'More good stars help a business show up higher.'], ['clock', 'Happy customers forget to leave reviews.']],
-    why: 'To collect gold stars from happy customers.',
-    fix: ['Too few reviews', 'Only old reviews', 'One bad review standing out'],
-    oops: ['Reviews must be real. Nobody can buy them.', 'Bad reviews need a kind, calm reply', 'Asking too often can bug people'],
-    helps: 'Being trusted', best: 'Every local business', links: ['google', 'robots'] },
-  { id: 'robots', name: 'Helper Robots', art: 'robot', one: 'Little computer helpers that send texts and reminders all by themselves.', like: 'Think of it like a helper who never sleeps and never forgets.',
-    need: [['phone', 'Owners miss calls when their hands are busy.'], ['calendar', 'People forget appointments.'], ['stars', 'Asking for reviews is easy to forget.']],
-    why: 'To do the small jobs automatically, so nothing slips through the cracks.',
-    fix: ['Missed calls turning into missed money', 'No-shows', 'Forgetting to ask for reviews'],
-    oops: ['Too many texts can bug people', 'Helpers need the right info to work', 'Some people still want a real person'],
-    helps: 'Never missing a customer', best: 'Contractors, salons, auto shops', links: ['reviews', 'addons'] },
-  { id: 'brand', name: 'Branding', art: 'brand', one: 'How a business looks and feels: its logo, colors and style.', like: 'Think of it like a team jersey. You know who it is right away.',
-    need: [['heart', 'Matching colors and logo help people remember.'], ['shield', 'A good look makes a business feel trustworthy.'], ['mega', 'It makes the sign, website and posts all match.']],
-    why: 'So people know it’s that business the second they see it.',
-    fix: ['A logo that looks different everywhere', 'Looking like everyone else', 'Being easy to forget'],
-    oops: ['Changing a look too fast can confuse regulars', 'It has to be used the same way every time', 'A logo alone isn’t a whole brand'],
-    helps: 'Being remembered', best: 'New businesses and makeovers', links: ['website', 'social', 'refresh'] }
-];
-var LPW = [
-  ['website', 'Website', 'site', 'A business’s home on the internet.', 'Joe’s Tacos has a website that shows the menu.'],
-  ['domain', 'Web address', 'address', 'The name you type to visit a website.', 'joestacos.com'],
-  ['hosting', 'Hosting', 'host', 'The place a website lives so it stays turned on.', 'Hosting keeps Joe’s website awake.'],
-  ['google', 'Google profile', 'google', 'A business’s sign on the Google map.', 'It shows Joe’s hours and phone number.'],
-  ['reviews', 'Review', 'stars', 'A note and stars from a customer.', '“Best tacos ever!” ★★★★★'],
-  ['social', 'Social media', 'social', 'Apps like Instagram where people share pictures and videos.', 'Joe posts his new taco on Instagram.'],
-  ['social', 'Post', 'chat', 'One picture or video shared online.', 'Joe made a post about Taco Tuesday.'],
-  ['video', 'Reel', 'video', 'A short video people swipe through.', 'A 10 second reel of tacos sizzling.'],
-  ['preview', 'Preview', 'peek', 'A first look at something before it’s finished.', 'We show Joe a preview of his new website.'],
-  ['robots', 'Automation', 'robot', 'A computer helper that does a job by itself.', 'It texts Joe’s customers a reminder.'],
-  ['brand', 'Brand', 'brand', 'How a business looks and feels.', 'Joe’s orange logo and taco cartoon.'],
-  ['website', 'Lead', 'people', 'A business that might want our help.', 'A new bakery with no website is a lead.'],
-  ['website', 'Client', 'heart', 'A business that works with us.', 'Joe’s Tacos is our client now!']
-];
-var LPT = [
-  { id: 'food', name: 'Restaurants and food trucks', art: 'food', worry: ['People pick where to eat with their eyes', 'Menus and hours change', 'Lots of places to choose from'], best: ['photos', 'video', 'google', 'social'] },
-  { id: 'salon', name: 'Salons and nail spas', art: 'salon', worry: ['People want to see the work first', 'Phone calls interrupt clients', 'No-shows cost money'], best: ['social', 'photos', 'addons', 'robots'] },
-  { id: 'home', name: 'Contractors and home services', art: 'tools', worry: ['People are scared to let a stranger in', 'Calls get missed on the job', 'Past work is hard to show'], best: ['website', 'reviews', 'robots', 'addons'] },
-  { id: 'auto', name: 'Auto shops and dealers', art: 'car', worry: ['People worry about getting ripped off', 'People search when the car breaks', 'Trust matters most'], best: ['google', 'reviews', 'photos', 'website'] },
-  { id: 'fit', name: 'Gyms, trainers and coaches', art: 'gym', worry: ['People need to feel excited to start', 'Classes need booking', 'Staying top of mind'], best: ['video', 'social', 'addons', 'brand'] },
-  { id: 'shop', name: 'Shops and boutiques', art: 'bag', worry: ['People want to see what’s new', 'Big stores online are everywhere', 'Being remembered'], best: ['social', 'photos', 'brand', 'google'] }
-];
-var LPC = [
-  { id: 'c1', name: 'Why being online matters', art: 'search', mins: 3,
-    cards: [['search', 'When people want tacos, a haircut, or a plumber, they grab their phone.'], ['google', 'They look at the map, the pictures and the stars.'], ['sad', 'If a business isn’t there, people think it might be closed.'], ['site', 'A good website and listing say: we are open and ready!'], ['grow', 'That’s our job. We help local businesses get found and get chosen.']],
-    quiz: [['Where do most people look first for a business?', ['On their phone', 'In a phone book', 'On a billboard'], 0], ['What do people think when they can’t find a business online?', ['It might be closed', 'It must be the best', 'It’s free'], 0], ['What does Local Lift Web help with?', ['Getting found and chosen', 'Fixing cars', 'Baking bread'], 0]] },
-  { id: 'c2', name: 'Websites 101', art: 'site', mins: 4,
-    cards: [['site', 'A website is a business’s home on the internet.'], ['address', 'The web address is how people find that home.'], ['host', 'Hosting keeps the lights on so the website never sleeps.'], ['addons', 'Add-ons are extras like a photo wall or a booking button.'], ['spiff', 'Old websites can get a spiff up to look fresh again.'], ['peek', 'A free preview lets owners see it before they decide.']],
-    quiz: [['A web address is like a…', ['House address', 'Phone charger', 'Grocery list'], 0], ['What happens if hosting stops?', ['The website goes dark', 'The website gets faster', 'Nothing'], 0], ['Which add-on lets people pick a time?', ['A booking button', 'A logo', 'A review'], 0]] },
-  { id: 'c3', name: 'Pictures and videos', art: 'camera', mins: 3,
-    cards: [['heart', 'People decide with their eyes first.'], ['camera', 'Real photos of the real place build trust.'], ['sad', 'Dark, blurry pictures can scare people away.'], ['video', 'Short videos catch people while they scroll.'], ['grow', 'Fresh pictures keep a business looking alive.']],
-    quiz: [['Which builds more trust?', ['Real photos of the place', 'Fake stock photos', 'No photos'], 0], ['Why do short videos work?', ['They catch eyes while scrolling', 'They are long', 'They have no pictures'], 0], ['What happens when photos get old?', ['The business can look out of date', 'They get better', 'Nothing'], 0]] },
-  { id: 'c4', name: 'Being seen and trusted', art: 'stars', mins: 4,
-    cards: [['social', 'Instagram is like a town square where neighbors hang out.'], ['mega', 'Posting often keeps a business remembered.'], ['google', 'The Google profile is the business’s sign on the map.'], ['stars', 'Reviews are gold stars from happy customers.'], ['chat', 'Even bad reviews deserve a kind, calm reply.'], ['shield', 'Reviews must be real. Nobody can buy them.']],
-    quiz: [['A Google profile is like…', ['A sign on the map', 'A secret diary', 'A grocery cart'], 0], ['Can a business buy reviews?', ['No, they must be real', 'Yes, anytime', 'Only on Tuesdays'], 0], ['Why post often?', ['So people remember you', 'To use up the phone', 'Because it’s required'], 0]] },
-  { id: 'c5', name: 'Helper robots', art: 'robot', mins: 3,
-    cards: [['phone', 'Owners miss calls when their hands are busy working.'], ['robot', 'Helper robots can answer, text back and take a message.'], ['calendar', 'They can remind people about appointments.'], ['stars', 'They can ask happy customers for a review.'], ['oops', 'Too many texts can bug people, so helpers stay polite.']],
-    quiz: [['What can a helper robot do?', ['Send a reminder text', 'Cook dinner', 'Paint the shop'], 0], ['Why do owners miss calls?', ['Their hands are busy working', 'They hate phones', 'Phones are broken'], 0], ['What happens with too many texts?', ['People get bugged', 'People love it more', 'Nothing'], 0]] },
-  { id: 'c6', name: 'Talking with owners', art: 'chat', mins: 4,
-    cards: [['heart', 'Owners love their business. Be kind about it.'], ['clock', 'Owners are very busy. Keep it short and simple.'], ['people', '“Word of mouth is enough.” Reviews are word of mouth online.'], ['social', '“I have Facebook.” Not everyone is on Facebook.'], ['money', '“It costs too much.” One new customer can help pay for it.'], ['chat', 'Listen first. Ask about their business before you talk about ours.']],
-    quiz: [['What should you do first?', ['Listen and ask questions', 'Talk about prices', 'Hang up fast'], 0], ['“Word of mouth is enough.” What helps?', ['Reviews are word of mouth online', 'Ignore them', 'Argue loudly'], 0], ['How should you talk about their business?', ['Kindly. They love it.', 'Say it looks bad', 'Don’t mention it'], 0]] }
-];
+/* ---------------------------------------------------------------- client onboarding ---- */
+var SVC = [
+  { k: 'site', n: 'Website', d: 'Designed, built and launched', i: 'globe' },
+  { k: 'care', n: 'Website care', d: 'Hosting, updates and small edits', i: 'refresh' },
+  { k: 'shoot', n: 'Photoshoot', d: 'Photos of the place, the work and the team', i: 'photo' },
+  { k: 'video', n: 'Promo video', d: 'Short video cut to a song', i: 'vid' },
+  { k: 'ig', n: 'Instagram', d: 'Posts and stories every month', i: 'ig' },
+  { k: 'gbp', n: 'Google profile', d: 'Listing set up and polished', i: 'pin' },
+  { k: 'reviews', n: 'Review booster', d: 'Texts that ask happy customers for reviews', i: 'star' }];
+var SVCK = {}; SVC.forEach(function(s){ SVCK[s.k] = s; });
+var OSTEPS = [
+  { k: 'welcome', g: 'Kickoff', n: 'Send the welcome email', h: 'Tells them what happens next and what we need' },
+  { k: 'kickoff', g: 'Kickoff', n: 'Hold the kickoff call', h: 'Learn what they want, who it’s for, what they love and hate' },
+  { k: 'paid', g: 'Kickoff', n: 'First payment in', money: true },
+  { k: 'logo', g: 'Get from them', n: 'Logo and brand colors', need: 'Your logo (any file works) and your colors if you have them', svc: ['site', 'video', 'ig', 'gbp'] },
+  { k: 'info', g: 'Get from them', n: 'Hours, services and prices', need: 'Your hours, the services you offer and any prices you want listed', svc: ['site', 'gbp'] },
+  { k: 'domain', g: 'Get from them', n: 'Domain login, or pick a new one', need: 'Your domain login, or tell me if you need a new one', svc: ['site', 'care'] },
+  { k: 'photos', g: 'Get from them', n: 'Their favorite photos', need: 'Any photos you love of the place, your work or your team', svc: ['site', 'ig'] },
+  { k: 'gacc', g: 'Get from them', n: 'Google profile manager access', need: 'Manager access to your Google Business Profile', svc: ['gbp', 'reviews'] },
+  { k: 'social', g: 'Get from them', n: 'Instagram and Facebook access', need: 'Access to your Instagram and Facebook', svc: ['ig'] },
+  { k: 'shootday', g: 'Make it', n: 'Photoshoot done', svc: ['shoot'] },
+  { k: 'photosout', g: 'Make it', n: 'Photos delivered', svc: ['shoot'] },
+  { k: 'mockup', g: 'Make it', n: 'They approve the mockup', svc: ['site'] },
+  { k: 'live', g: 'Make it', n: 'Website live', svc: ['site'] },
+  { k: 'videoout', g: 'Make it', n: 'Promo video delivered', svc: ['video'] },
+  { k: 'gbpdone', g: 'Make it', n: 'Google profile updated', svc: ['gbp'] },
+  { k: 'posts', g: 'Make it', n: 'First posts scheduled', svc: ['ig'] },
+  { k: 'revtext', g: 'Make it', n: 'Review texts running', svc: ['reviews'] },
+  { k: 'walk', g: 'Wrap up', n: 'Walk them through everything' },
+  { k: 'ask', g: 'Wrap up', n: 'Ask for a review or a referral' }];
+var OFFERS = ['Free mockup', 'Cold call', 'Photoshoot', 'Referral', 'Walk-in', 'Instagram'];
+function onbSteps(c){ return OSTEPS.filter(function(s){ if (s.money && !seesMoney()) return false; return !s.svc || s.svc.some(function(k){ return c.svc.indexOf(k) >= 0; }); }); }
+function onbPct(c){ var st = onbSteps(c), d = st.filter(function(s){ return c.steps[s.k]; }).length; return { done: d, total: st.length, pct: Math.round(d / Math.max(1, st.length) * 100), next: st.filter(function(s){ return !c.steps[s.k]; })[0] || null }; }
+function onbCount(){ return D.CLIENTS.filter(function(c){ return c.st === 'onboarding' || c.st === 'building'; }).length; }
+function cliOf(b){ return D.CLIENTS.filter(function(c){ return c.biz === b.id; })[0] || null; }
+function cliName(c){ var b = c.biz ? B(c.biz) : null; return (b && b.name) || c.name || 'Client'; }
+function canSeeCli(c){ return isOwner() || c.by === ME.id; }
+var CSTL = { onboarding: 'Onboarding', building: 'Building', active: 'Live', paused: 'Paused', ended: 'Ended' };
 
-/* ---------- state + progress ---------- */
-var LP = { page: 'home', id: null, stack: [], cid: null, step: 0, got: 0, pick: null, q: '' };
-function lpProg(){ try { return JSON.parse(localStorage.getItem('llw_learn_' + (ME && ME.id || 'me')) || '{}'); } catch (e) { return {}; } }
-function lpSave(p){ try { localStorage.setItem('llw_learn_' + (ME && ME.id || 'me'), JSON.stringify(p)); } catch (e) { } }
-function lpSvc(id){ return LPS.filter(function(s){ return s.id === id; })[0]; }
-function lpTo(page, id){ LP.stack.push([LP.page, LP.id]); LP.page = page; LP.id = id || null; rerender(); window.scrollTo(0, 0); }
-ACT.lpto = function(a){ lpTo(a.getAttribute('data-p'), a.getAttribute('data-id')); };
-ACT.lpback = function(){ var b = LP.stack.pop() || ['home', null]; LP.page = b[0]; LP.id = b[1]; if (LP.page !== 'play') LP.cid = LP.page === 'course' ? LP.cid : null; rerender(); window.scrollTo(0, 0); };
-function lpBack(label){ return '<button class="backlink" type="button" data-act="lpback">' + ic('back', 2.2) + esc(label || 'Back') + '</button>'; }
-function lpRow(page, id, k, title, sub){ return '<button type="button" class="lprow" data-act="lpto" data-p="' + page + '" data-id="' + id + '"><span class="lpi">' + art(k) + '</span><span class="t"><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span>' + ic('chev', 2) + '</button>'; }
+var ONB = null;
+function onbNew(bizId){
+  var b = bizId ? B(bizId) : null;
+  ONB = { step: b ? 1 : 0, fixed: !!b, biz: b ? b.id : null, name: '', svc: b && b.ws !== 'has' ? ['site', 'care'] : [], q: '',
+    c: { name: b && b.owner ? b.owner.name : '', role: 'Owner', phone: b ? b.phone : '', email: b && b.email ? b.email.addr : '', how: 'Text', when: 'Afternoons' },
+    by: b ? (b.calledBy || b.touchedBy || b.assignee || ME.id) : ME.id, offer: b && b.call ? 'Cold call' : 'Free mockup', kick: '', shoot: '', notes: '', setup: '', mo: '' };
+  if (b && cliOf(b)) { clientOpen(cliOf(b).id); return; }
+  onbShow();
+}
+ACT.onbstart = function(a){ onbNew(a.getAttribute('data-id')); };
+ACT.addclient = function(){ onbNew(null); };
+function onbShow(dir){
+  var p = openSheet('<div class="onb ' + (dir === -1 ? 'back' : 'fwd') + '">' + onbHtml() + '</div>', 'sheet'); p.classList.add('wide');
+  var q = $('onbQ'); if (q) { q.addEventListener('input', function(){ ONB.q = q.value; $('onbR').innerHTML = onbRes(); }); setTimeout(function(){ if (!('ontouchstart' in window)) q.focus(); }, 300); }
+}
+var ONBT = ['Who said yes?', 'What are they getting?', 'Who do we talk to?', 'How it started, and kickoff', 'Look it over'];
+function onbHtml(){
+  var s = ONB.step, h = '<div class="onbtop"><span>' + (s ? 'Step ' + s + ' of 4' : 'New client') + '</span><div class="onbbar"><i style="width:' + (s / 4 * 100) + '%"></i></div></div>';
+  h += '<h2>' + ONBT[s] + '</h2>' + (ONB.biz && s ? '<p class="onbfor">' + esc(B(ONB.biz).name) + '</p>' : ONB.name && s ? '<p class="onbfor">' + esc(ONB.name) + '</p>' : '');
+  h += '<div class="onbbody">' + [onb0, onb1, onb2, onb3, onb4][s]() + '</div>';
+  var back = s > (ONB.fixed ? 1 : 0);
+  h += '<div class="onbnav">' + (back ? '<button class="btn ghost" data-act="onbback" type="button">Back</button>' : '<button class="btn ghost" data-act="close" type="button">Cancel</button>') +
+    (s === 0 ? '' : s < 4 ? '<button class="btn flame" data-act="onbnext" type="button">Next</button>' : '<button class="btn flame" data-act="onbcreate" type="button">Create client</button>') + '</div>';
+  return h;
+}
+function onbRes(){
+  var q = nrm(ONB.q), L = D.biz.filter(function(b){ return b.lead === 'local' && b.status !== 'client'; }), r;
+  if (q.length >= 2) r = L.filter(function(b){ return nrm(b.name).indexOf(q) >= 0; }).slice(0, 8);
+  else r = L.filter(function(b){ return b.replied || b.call === 'answered' || b.status === 'followup'; }).sort(function(a, b){ return !!b.replied - !!a.replied || (b.calledAt || b.sentAt || 0) - (a.calledAt || a.sentAt || 0); }).slice(0, 6);
+  var h = q.length < 2 && r.length ? '<div class="lab">Likely ones</div>' : '';
+  h += r.map(function(b){ return '<button type="button" class="onbpick" data-act="onbpick" data-id="' + b.id + '"><span class="t"><b>' + esc(b.name) + '</b><small>' + esc([b.cat, b.town].filter(Boolean).join(' · ')) +
+    (b.replied ? ' · <em class="hot">replied</em>' : b.call === 'answered' ? ' · <em>talked on a call</em>' : '') + '</small></span>' + ic('chev', 2) + '</button>'; }).join('');
+  if (q.length >= 2 && !r.length) h += '<p class="faint small" style="margin:10px 2px">No lead by that name.</p>';
+  if (q.length >= 2) h += '<button type="button" class="onbpick add" data-act="onbnewname"><span class="t"><b>Add “' + esc(ONB.q.trim()) + '” as a new client</b><small>Not in the app yet</small></span>' + ic('plus', 2) + '</button>';
+  return h;
+}
+function onb0(){ return '<form class="usearch onbs" onsubmit="return false">' + ic('search', 2) + '<input class="txt" id="onbQ" type="search" placeholder="Business name" autocomplete="off" value="' + esc(ONB.q) + '" aria-label="Business name"></form><div id="onbR">' + onbRes() + '</div>'; }
+function onb1(){
+  return '<p class="onbhint">Tap everything they signed up for. The checklist builds itself from this.</p><div class="svcgrid">' + SVC.map(function(s, i){ var on = ONB.svc.indexOf(s.k) >= 0;
+    return '<button type="button" class="svc' + (on ? ' on' : '') + '" data-act="onbsvc" data-k="' + s.k + '" aria-pressed="' + on + '" style="--i:' + i + '"><span class="svci">' + ic(s.i, 1.9) + '</span><b>' + s.n + '</b><small>' + s.d + '</small><span class="svck">' + tickSvg() + '</span></button>'; }).join('') + '</div>';
+}
+function chipRow(f, opts, cur){ return '<div class="chips wrap">' + opts.map(function(o){ var v = typeof o === 'string' ? o : o[0], l = typeof o === 'string' ? o : o[1];
+  return '<button type="button" class="chip' + (cur === v ? ' on' : '') + '" data-act="onbchip" data-f="' + f + '" data-v="' + esc(v) + '">' + esc(l) + '</button>'; }).join('') + '</div>'; }
+function onb2(){ var c = ONB.c;
+  return '<label class="lb" for="ocN">Name</label><input class="txt" id="ocN" value="' + esc(c.name) + '" placeholder="Who signs off on things" autocomplete="off">' +
+    '<div class="row2"><div><label class="lb" for="ocR">Role</label><input class="txt" id="ocR" value="' + esc(c.role) + '" placeholder="Owner"></div><div><label class="lb" for="ocP">Cell</label><input class="txt" id="ocP" type="tel" inputmode="tel" value="' + esc(c.phone) + '"></div></div>' +
+    '<label class="lb" for="ocE">Email</label><input class="txt" id="ocE" type="email" inputmode="email" value="' + esc(c.email) + '" autocomplete="off">' +
+    '<label class="lb">Best way to reach them</label>' + chipRow('how', ['Text', 'Call', 'Email'], c.how) +
+    '<label class="lb">Best time</label>' + chipRow('when', ['Mornings', 'Afternoons', 'Evenings'], c.when);
+}
+function onb3(){
+  var team = D.TEAM.filter(function(p){ return p.status === 'active' && p.dbRole !== 'viewer'; }).map(function(p){ return [p.id, p.id === ME.id ? 'Me' : first(p.name)]; });
+  return '<label class="lb">Who closed it</label>' + chipRow('by', team, ONB.by) +
+    '<label class="lb">What won them over</label>' + chipRow('offer', OFFERS, ONB.offer) +
+    '<div class="row2 dt"><div><label class="lb" for="okK">Kickoff call</label><input class="txt" id="okK" type="datetime-local" value="' + esc(ONB.kick) + '"></div>' +
+    (ONB.svc.indexOf('shoot') >= 0 ? '<div><label class="lb" for="okS">Photoshoot</label><input class="txt" id="okS" type="datetime-local" value="' + esc(ONB.shoot) + '"></div>' : '<div></div>') + '</div>' +
+    (seesMoney() ? '<div class="row2"><div><label class="lb" for="okU">Setup $</label><input class="txt" id="okU" inputmode="decimal" value="' + esc(ONB.setup) + '" placeholder="0"></div><div><label class="lb" for="okM">Monthly $</label><input class="txt" id="okM" inputmode="decimal" value="' + esc(ONB.mo) + '" placeholder="0"></div></div>' : '') +
+    '<label class="lb" for="okN">Notes</label><textarea class="txt" id="okN" rows="2" placeholder="Anything we promised them">' + esc(ONB.notes) + '</textarea>';
+}
+function onb4(){
+  var c = { svc: ONB.svc, steps: {} }, st = onbSteps(c), g = {};
+  st.forEach(function(s){ (g[s.g] = g[s.g] || []).push(s); });
+  var when = function(v){ return v ? new Date(v).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; };
+  var rows = [['Getting', ONB.svc.map(function(k){ return SVCK[k].n; }).join(', ')], ['Contact', [ONB.c.name, ONB.c.role].filter(Boolean).join(', ') + (ONB.c.phone ? '<br>' + esc(ONB.c.phone) : '') + (ONB.c.email ? '<br>' + esc(ONB.c.email) : '')],
+    ['Reach them', esc(ONB.c.how + ', ' + ONB.c.when.toLowerCase())], ['Closed by', esc(first(P(ONB.by).name || ME.name)) + ' · ' + esc(ONB.offer)]];
+  if (ONB.kick) rows.push(['Kickoff', esc(when(ONB.kick))]); if (ONB.shoot) rows.push(['Photoshoot', esc(when(ONB.shoot))]);
+  if (seesMoney() && (+ONB.setup || +ONB.mo)) rows.push(['Deal', money(+ONB.setup || 0) + ' setup' + (+ONB.mo ? ' · ' + money(+ONB.mo) + '/mo' : '')]);
+  return '<dl class="ukv onbsum">' + rows.map(function(r){ return '<dt>' + r[0] + '</dt><dd>' + (r[0] === 'Getting' || r[0] === 'Contact' ? r[1].split('<br>').map(function(x, i){ return i ? x : esc(x); }).join('<br>') : r[1]) + '</dd>'; }).join('') + '</dl>' +
+    '<div class="onbplan"><b>' + st.length + ' steps to a happy client</b>' + Object.keys(g).map(function(k){ return '<div><span>' + esc(k) + '</span><small>' + g[k].map(function(s){ return esc(s.n); }).join(' · ') + '</small></div>'; }).join('') + '</div>' +
+    (ONB.kick && ONB.biz ? '<p class="onbhint">The kickoff call goes on the calendar' + (ONB.shoot ? ', and so does the shoot' : '') + '.</p>' : '');
+}
+function onbRead(){
+  var v = function(id){ var e = $(id); return e ? e.value.trim() : null; }, set = function(o, k, id){ var x = v(id); if (x !== null) o[k] = x; };
+  set(ONB.c, 'name', 'ocN'); set(ONB.c, 'role', 'ocR'); set(ONB.c, 'phone', 'ocP'); set(ONB.c, 'email', 'ocE');
+  set(ONB, 'kick', 'okK'); set(ONB, 'shoot', 'okS'); set(ONB, 'setup', 'okU'); set(ONB, 'mo', 'okM'); set(ONB, 'notes', 'okN');
+}
+ACT.onbpick = function(a){ ONB.biz = a.getAttribute('data-id'); var b = B(ONB.biz);
+  ONB.c.name = ONB.c.name || (b.owner ? b.owner.name : ''); ONB.c.phone = b.phone || ''; ONB.c.email = b.email ? b.email.addr : ''; ONB.svc = b.ws !== 'has' ? ['site', 'care'] : [];
+  ONB.by = b.calledBy || b.touchedBy || b.assignee || ME.id; if (b.call) ONB.offer = 'Cold call'; ONB.step = 1; onbShow(); };
+ACT.onbnewname = function(){ ONB.name = ONB.q.trim(); ONB.biz = null; ONB.step = 1; onbShow(); };
+ACT.onbsvc = function(a){ var k = a.getAttribute('data-k'), i = ONB.svc.indexOf(k); if (i >= 0) ONB.svc.splice(i, 1); else ONB.svc.push(k); a.classList.toggle('on', i < 0); a.setAttribute('aria-pressed', i < 0); };
+ACT.onbchip = function(a){ var f = a.getAttribute('data-f'), v = a.getAttribute('data-v'); if (f === 'how' || f === 'when') ONB.c[f] = v; else ONB[f] = v;
+  each(a.parentNode.querySelectorAll('.chip'), function(c){ c.classList.toggle('on', c === a); }); };
+ACT.onbnext = function(){ onbRead();
+  if (ONB.step === 1 && !ONB.svc.length) { toast('Pick at least one thing they’re getting', true); return; }
+  if (ONB.step === 2 && ONB.c.email && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(ONB.c.email)) { toast('That email doesn’t look right', true); return; }
+  ONB.step++; onbShow(1); };
+ACT.onbback = function(){ onbRead(); ONB.step--; onbShow(-1); };
+ACT.onbcreate = async function(a){
+  onbRead(); a.disabled = true; a.textContent = 'Creating…';
+  var b = ONB.biz ? B(ONB.biz) : null, iso = function(v){ var d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toISOString() : null; };
+  var row = { business_id: b ? b.id : null, name: b ? b.name : ONB.name, plan: ONB.svc.map(function(k){ return SVCK[k].n; }).join(' + '), setup_fee: seesMoney() ? (+ONB.setup || 0) : 0, monthly: seesMoney() ? (+ONB.mo || 0) : 0,
+    closed_by: ONB.by || ME.id, offer: ONB.offer || null, since: ymd(Date.now()), status: 'onboarding', services: ONB.svc, contact: ONB.c, steps: {}, kickoff_at: iso(ONB.kick), notes: ONB.notes || null };
+  var r = await sb.from('clients').insert(row).select().single();
+  if (r.error) { a.disabled = false; a.textContent = 'Create client'; return toast(niceErr(r.error), true); }
+  var c = mapClient(r.data); D.CLIENTS = D.CLIENTS.filter(function(x){ return x.id !== c.id; }); D.CLIENTS.unshift(c); if (typeof buildRev === 'function') buildRev();
+  if (b && b.status !== 'client') await saveBiz(b, { pipeline: 'client' });
+  if (b) { var bk = [[iso(ONB.kick), 'sales_call', 30, 'Kickoff call'], [iso(ONB.shoot), 'photoshoot', 120, 'Client photoshoot']];
+    for (var i = 0; i < bk.length; i++) if (bk[i][0]) { var k = await sb.from('bookings').insert({ business_id: b.id, kind: bk[i][1], starts_at: bk[i][0], minutes: bk[i][2], assignee: ONB.by || ME.id, notes: bk[i][3], created_by: ME.id }).select().single();
+      if (!k.error && !D.BOOK.some(function(x){ return x.id === k.data.id; })) { D.BOOK.push(mapBook(k.data)); D.BOOK.sort(function(x, y){ return x.at - y.at; }); } } }
+  pushFeed({ kind: 'deal', text: 'signed on', biz: b ? b.id : null, amt: row.setup_fee + row.monthly });
+  ONB = null; buildNav(); clientOpen(c.id, true);
+  if (view === 'clients' || view === 'home') setTimeout(rerender, 400);
+};
 
-/* ---------- views ---------- */
+/* client page */
+var CLI = { id: null };
+function clientOpen(id, fresh){ CLI.id = id; var c = D.CLIENTS.filter(function(x){ return x.id === id; })[0]; if (!c) return;
+  var p = openSheet(clientHtml(c, fresh), 'sheet'); p.classList.add('wide'); }
+ACT.copen = function(a){ clientOpen(a.getAttribute('data-id')); };
+function clientHtml(c, fresh){
+  var b = c.biz ? B(c.biz) : {}, P_ = onbPct(c), st = onbSteps(c), g = {}, ct = c.contact || {}, phone = ct.phone || b.phone || '', email = ct.email || (b.email && b.email.addr) || '';
+  st.forEach(function(s){ (g[s.g] = g[s.g] || []).push(s); });
+  var h = '<div class="cliph' + (fresh ? ' fresh' : '') + '">' + (fresh ? '<div class="burst" aria-hidden="true">' + new Array(12).join('<i></i>') + '</div>' : '') +
+    '<div class="eyebrow">' + esc(CSTL[c.st] || 'Client') + (c.since ? ' · since ' + esc(new Date(c.since).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) : '') + '</div><h2>' + esc(cliName(c)) + '</h2>' +
+    '<div class="svcchips">' + c.svc.map(function(k){ return SVCK[k] ? '<span>' + ic(SVCK[k].i, 1.9) + esc(SVCK[k].n) + '</span>' : ''; }).join('') + '</div></div>';
+  h += '<div class="cliprog"><div class="bigring' + (P_.pct ? '' : ' zero') + '" style="--p:' + P_.pct + '"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" pathLength="100" class="bg"/><circle cx="22" cy="22" r="19" pathLength="100" class="fg" stroke-dasharray="100"/></svg><b>' + P_.pct + '<small>%</small></b></div>' +
+    '<div class="grow"><b>' + (P_.next ? 'Next: ' + esc(P_.next.n) : 'Everything’s done') + '</b><small>' + P_.done + ' of ' + P_.total + ' steps' + (c.kick && c.kick > Date.now() ? ' · kickoff ' + esc(day(c.kick)) + ', ' + esc(hm(c.kick)) : '') + '</small>' +
+    (P_.next ? '<button class="btn sm flame" data-act="ostep" data-k="' + P_.next.k + '" type="button" style="margin-top:10px">' + tickSvg() + 'Mark done</button>' : '') + '</div></div>';
+  var tile = function(on, inner, attrs){ return on ? '<a class="atile" ' + attrs + '>' + inner + '</a>' : '<span class="atile off">' + inner + '</span>'; };
+  h += '<div class="agrid">' + tile(!!phone, ic('phone', 2) + 'Call', 'href="tel:' + esc(phone.replace(/[^0-9+]/g, '')) + '"') +
+    tile(!!phone, ic('text', 1.9) + 'Ask for stuff', 'href="' + esc(needSms(c, phone)) + '" data-act="cneed"') +
+    tile(!!email, ic('mail', 1.9) + 'Welcome', 'href="' + esc(welcomeUrl(c, email)) + '" target="_blank" rel="noopener" data-act="cwelcome"') +
+    (b.id && can('book') ? '<button type="button" class="atile" data-act="book" data-id="' + b.id + '">' + ic('cal', 1.9) + 'Book</button>' : tile(!!b.id, ic('go', 1.9) + 'Go', b.id ? 'href="' + esc(dirOf(b)) + '" target="_blank" rel="noopener"' : '')) + '</div>';
+  Object.keys(g).forEach(function(k){ var L = g[k], d = L.filter(function(s){ return c.steps[s.k]; }).length;
+    h += '<div class="ucard ogrp"><div class="lab">' + esc(k) + '<span>' + d + '/' + L.length + '</span></div>' + L.map(function(s){ var x = c.steps[s.k];
+      return '<button type="button" class="ostep' + (x ? ' on' : '') + '" data-act="ostep" data-k="' + s.k + '" aria-pressed="' + !!x + '"><span class="ock2">' + tickSvg() + '</span><span class="t"><b>' + esc(s.n) + '</b><small>' +
+        (x ? esc((x.by === ME.id ? 'You' : first(P(x.by).name || '')) + ' · ' + day(Date.parse(x.at))) : esc(s.h || (s.need ? 'Ask them for: ' + s.need.charAt(0).toLowerCase() + s.need.slice(1) : ''))) + '</small></span></button>'; }).join('') + '</div>'; });
+  h += '<div class="ucard"><div class="lab">Contact<button class="lnk" data-act="cedit" type="button">Edit</button></div><dl class="ukv">' +
+    [['Name', esc([ct.name, ct.role].filter(Boolean).join(', ')) || '<span class="faint">Not set</span>'], ['Cell', phone ? '<a href="tel:' + esc(phone.replace(/[^0-9+]/g, '')) + '">' + esc(phone) + '</a>' : '<span class="faint">None</span>'],
+     ['Email', email ? esc(email) : '<span class="faint">None</span>'], ['Reach them', esc([ct.how, (ct.when || '').toLowerCase()].filter(Boolean).join(', ')) || '<span class="faint">Any way</span>']].map(function(r){ return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl></div>';
+  if (seesMoney()) h += '<div class="ucard"><div class="lab">Deal<button class="lnk" data-act="cdeal" type="button">Edit</button></div><dl class="ukv"><dt>Setup</dt><dd>' + money(c.setup) + '</dd><dt>Monthly</dt><dd>' + (c.monthly ? money(c.monthly) : '–') + '</dd><dt>Closed by</dt><dd>' + esc(first(P(c.by).name || '')) + '</dd><dt>Won by</dt><dd>' + esc(c.offer || '') + '</dd></dl></div>';
+  if (c.notes) h += '<div class="ucard"><div class="lab">Notes</div><p class="upitch">' + esc(c.notes) + '</p></div>';
+  h += '<div class="lab ulab">Status</div>' + '<div class="chips wrap">' + ['onboarding', 'building', 'active', 'paused'].map(function(s){ return '<button type="button" class="chip' + (c.st === s ? ' on' : '') + '" data-act="cstat" data-s="' + s + '">' + CSTL[s] + '</button>'; }).join('') + '</div>' +
+    (b.id ? '<button class="btn ghost block" data-act="biz" data-id="' + b.id + '" type="button" style="margin-top:16px">Open their lead page</button>' : '');
+  return h;
+}
+function cliRepaint(fx){ var c = D.CLIENTS.filter(function(x){ return x.id === CLI.id; })[0], p = $('sheetPanel'); if (!c || !p || !$('sheet').classList.contains('on')) return;
+  var y = p.scrollTop; p.innerHTML = '<div class="grab"></div>' + clientHtml(c); p.scrollTop = y;
+  if (fx) { var e = p.querySelector('.ostep[data-k="' + fx + '"]'); if (e) e.classList.add('pop'); } }
+async function cliSave(c, patch, msg){
+  var r = await sb.from('clients').update(patch).eq('id', c.id).select().single();
+  if (r.error) { toast(niceErr(r.error), true); return false; }
+  var n = mapClient(r.data); for (var i = 0; i < D.CLIENTS.length; i++) if (D.CLIENTS[i].id === n.id) D.CLIENTS[i] = n;
+  if (msg) toast(msg); return n;
+}
+ACT.ostep = async function(a){
+  var c = D.CLIENTS.filter(function(x){ return x.id === CLI.id; })[0]; if (!c) return; var k = a.getAttribute('data-k');
+  var steps = JSON.parse(JSON.stringify(c.steps || {})), on = !steps[k];
+  if (on) steps[k] = { at: new Date().toISOString(), by: ME.id }; else delete steps[k];
+  c.steps = steps; var P_ = onbPct(c), gather = onbSteps(c).filter(function(s){ return s.g === 'Get from them' || s.g === 'Kickoff'; }).every(function(s){ return steps[s.k]; });
+  var st = c.st; if (P_.done === P_.total) st = 'active'; else if (st === 'active' || (st === 'onboarding' && gather)) st = gather ? 'building' : 'onboarding';
+  cliRepaint(on ? k : null);
+  var n = await cliSave(c, st !== c.st ? { steps: steps, status: st } : { steps: steps });
+  if (!n) return; if (st !== c.st) toast(st === 'active' ? cliName(n) + ' is live. Ask them for a review.' : cliName(n) + ' moved to ' + CSTL[st].toLowerCase());
+  if (on && P_.done === P_.total) cliRepaint(); buildNav();
+};
+ACT.cstat = async function(a){ var c = D.CLIENTS.filter(function(x){ return x.id === CLI.id; })[0]; if (await cliSave(c, { status: a.getAttribute('data-s') })) cliRepaint(); };
+function needList(c){ return onbSteps(c).filter(function(s){ return s.need && !c.steps[s.k]; }).map(function(s){ return s.need; }); }
+function needSms(c, phone){
+  var ct = c.contact || {}, L = needList(c), me = first(ME.name);
+  var t = 'Hey' + (ct.name ? ' ' + first(ct.name) : '') + ', it\'s ' + me + ' with Local Lift Web. ' + (L.length ? 'To get rolling I just need a few things:\n\n' + L.map(function(x){ return '• ' + x; }).join('\n') + '\n\nSend whatever you have here or to my email. Thanks!' : 'Just checking in. Anything you need from me?');
+  return 'sms:' + String(phone || '').replace(/[^0-9+]/g, '') + '?&body=' + encodeURIComponent(t);
+}
+function welcomeUrl(c, email){
+  var ct = c.contact || {}, L = needList(c), me = first(ME.name), ib = myInbox(), kick = c.kick && c.kick > Date.now() ? new Date(c.kick).toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  var body = 'Hey' + (ct.name ? ' ' + first(ct.name) : '') + ',\n\nReally glad to be working with you. Here\'s how this goes:\n\n1. ' + (kick ? 'We hop on a quick kickoff call ' + kick : 'We hop on a quick kickoff call') + ' so I can learn what you want\n2. You send over the few things I need\n3. I build it and you approve it before anything goes live\n\n' +
+    (L.length ? 'What I need from you:\n' + L.map(function(x){ return '• ' + x; }).join('\n') + '\n\nJust reply to this email with whatever you have.\n\n' : '') + me + '\nLocal Lift Web · (985) 400 7595\n586 Jessica Way, Covington, LA 70435';
+  return 'https://mail.google.com/mail/?' + (ib && ib.email ? 'authuser=' + encodeURIComponent(ib.email) + '&' : realOwner() ? 'authuser=localliftwebsm@gmail.com&' : '') + 'view=cm&fs=1&to=' + encodeURIComponent(email) + '&su=' + encodeURIComponent('welcome to Local Lift Web') + '&body=' + encodeURIComponent(body);
+}
+ACT.cwelcome = function(){ var c = D.CLIENTS.filter(function(x){ return x.id === CLI.id; })[0]; if (!c || c.steps.welcome) return;
+  setTimeout(function(){ var a = document.querySelector('.ostep[data-k="welcome"]'); if (a && !a.classList.contains('on')) { ACT.ostep(a); toast('Welcome email marked sent. Tap it again if you didn’t send it.'); } }, 600); };
+ACT.cneed = function(){};
+ACT.cedit = function(){ var c = D.CLIENTS.filter(function(x){ return x.id === CLI.id; })[0], ct = c.contact || {};
+  ONB = { step: 2, c: JSON.parse(JSON.stringify(ct)), edit: c.id };
+  var p = openSheet('<h2>Contact</h2>' + onb2() + '<div class="onbnav"><button class="btn ghost" data-act="cback" type="button">Back</button><button class="btn flame" data-act="csavec" type="button">Save</button></div>', 'sheet'); p.classList.add('wide'); };
+ACT.csavec = async function(){ onbRead(); var c = D.CLIENTS.filter(function(x){ return x.id === CLI.id; })[0]; var n = await cliSave(c, { contact: ONB.c }, 'Contact saved'); ONB = null; if (n) clientOpen(n.id); };
+ACT.cback = function(){ ONB = null; clientOpen(CLI.id); };
+ACT.cdeal = function(){ var c = D.CLIENTS.filter(function(x){ return x.id === CLI.id; })[0];
+  ONB = { by: c.by, offer: c.offer };
+  var team = D.TEAM.filter(function(p){ return p.status === 'active'; }).map(function(p){ return [p.id, p.id === ME.id ? 'Me' : first(p.name)]; });
+  var p = openSheet('<h2>Deal</h2><div class="row2"><div><label class="lb" for="okU">Setup $</label><input class="txt" id="okU" inputmode="decimal" value="' + (c.setup || '') + '"></div><div><label class="lb" for="okM">Monthly $</label><input class="txt" id="okM" inputmode="decimal" value="' + (c.monthly || '') + '"></div></div>' +
+    '<label class="lb">Closed by</label>' + chipRow('by', team, c.by) + '<label class="lb">What won them over</label>' + chipRow('offer', OFFERS, c.offer) +
+    '<div class="onbnav"><button class="btn ghost" data-act="cback" type="button">Back</button><button class="btn flame" data-act="csaved" type="button">Save</button></div>', 'sheet'); p.classList.add('wide'); };
+ACT.csaved = async function(){ var c = D.CLIENTS.filter(function(x){ return x.id === CLI.id; })[0];
+  var n = await cliSave(c, { setup_fee: +($('okU').value || 0) || 0, monthly: +($('okM').value || 0) || 0, closed_by: ONB.by, offer: ONB.offer }, 'Deal saved'); ONB = null; if (typeof buildRev === 'function') buildRev(); if (n) clientOpen(n.id); };
+
+/* clients screen: onboarding board first, money underneath (owner only) */
+var _cliMoney = VIEWS.clients;
+VIEWS.clients = function(){
+  var on = D.CLIENTS.filter(function(c){ return c.st === 'onboarding' || c.st === 'building'; }), live = D.CLIENTS.filter(function(c){ return c.st === 'active'; }), rest = D.CLIENTS.filter(function(c){ return c.st === 'paused' || c.st === 'ended'; });
+  var h = '<button class="backlink" type="button" data-go="me">' + ic('back', 2.2) + 'Me</button><div class="uhead"><h1 class="display uh1">Clients</h1><button class="btn sm flame" data-act="addclient" type="button">' + ic('plus', 2.4) + 'New client</button></div>';
+  if (!D.CLIENTS.length) h += emptyBox(ILL.done, 'No clients yet', 'When someone says yes, tap New client. It walks you through what they’re getting, who to talk to and everything we need from them.', '<button class="btn flame" data-act="addclient" type="button">Add your first client</button>');
+  if (on.length) h += '<div class="lab ulab">Onboarding · ' + on.length + '</div><div class="cboard">' + on.map(cliCard).join('') + '</div>';
+  if (live.length) h += '<div class="lab ulab">Live · ' + live.length + '</div><div class="cboard">' + live.map(cliCard).join('') + '</div>';
+  if (rest.length) h += '<div class="lab ulab">Paused</div><div class="cboard">' + rest.map(cliCard).join('') + '</div>';
+  if (seesMoney() && _cliMoney) { var m = _cliMoney(); m = m.replace(/^<button class="backlink"[\s\S]*?<\/button>/, '').replace(/^<div class="pane-h rv">[\s\S]*?\+ Add client<\/button><\/div>/, '');
+    h += '<div class="lab ulab">Money</div><div class="climoney">' + m + '</div>'; }
+  return h;
+};
+function cliCard(c, i){
+  var P_ = onbPct(c);
+  return '<button type="button" class="ccard" data-act="copen" data-id="' + c.id + '" style="--i:' + i + '"><div class="cct"><b>' + esc(cliName(c)) + '</b><span class="cst ' + c.st + '">' + esc(CSTL[c.st] || '') + '</span></div>' +
+    '<div class="svcchips sm">' + c.svc.map(function(k){ return SVCK[k] ? '<span>' + ic(SVCK[k].i, 1.9) + esc(SVCK[k].n) + '</span>' : ''; }).join('') + '</div>' +
+    '<div class="cbar"><i style="width:' + P_.pct + '%"></i></div><small>' + (P_.next ? 'Next: ' + esc(P_.next.n) : 'All done') + ' · ' + P_.done + '/' + P_.total + '</small></button>';
+}
+
+/* lead page: cold call history and client status */
+function leadGrowHtml(b){
+  var h = '';
+  if (b.call === 'answered' || b.call === 'noanswer') { var o = callOut(b);
+    h += '<div class="ucard"><div class="lab">Cold call</div><p class="upitch"><b>' + (b.call === 'answered' ? 'Talked' : 'No answer') + '</b> · ' + esc(b.calledBy === ME.id ? 'you' : first(P(b.calledBy).name || '')) + ', ' + esc(ago(b.calledAt)) + (b.callNote ? '<br>' + esc(b.callNote) : '') + '</p>' +
+      (o.length ? '<div class="cstrack">' + o.map(function(x){ var s = x.status === 'sent' ? 'sent' : ['cancelled', 'failed', 'skipped'].indexOf(x.status) >= 0 ? 'stop' : 'wait';
+        return '<div class="' + s + '"><i></i><span>' + (x.step === 1 ? 'Email' : 'Follow-up ' + (x.step - 1)) + '<small>' + (s === 'sent' ? 'sent ' + esc(ago(x.sentAt)) : s === 'stop' ? 'stopped' : x.after === Infinity ? 'waits for the one before' : x.after && x.after > Date.now() ? esc(day(x.after)) : x.status === 'review' ? 'needs approval' : 'next send window') + '</small></span></div>'; }).join('') + '</div>' : '') + '</div>'; }
+  else if (b.call === 'sheet') h += '<div class="ucard"><div class="lab">Cold call</div><p class="upitch">On ' + esc(b.sheetBy === ME.id ? 'your' : first(P(b.sheetBy).name || 'a') + '’s') + ' call sheet.</p></div>';
+  var c = cliOf(b);
+  if (c && canSeeCli(c)) { var P_ = onbPct(c);
+    h += '<button type="button" class="ucard ccard in" data-act="copen" data-id="' + c.id + '"><div class="cct"><b>Client · ' + esc(CSTL[c.st]) + '</b><span>' + P_.pct + '%</span></div><div class="cbar"><i style="width:' + P_.pct + '%"></i></div><small>' + (P_.next ? 'Next: ' + esc(P_.next.n) : 'All done') + '</small></button>'; }
+  else if (!c && b.status !== 'client' && isOwner() && (b.replied || b.call === 'answered')) h += '<button type="button" class="ucard onbcta" data-act="onbstart" data-id="' + b.id + '"><span class="csic">' + ic('plus', 2.2) + '</span><span class="t"><b>They said yes?</b><small>Make them a client in four quick steps</small></span>' + ic('chev', 2) + '</button>';
+  return h;
+}
+
+/* Today */
+function growTasks(T, work){
+  if (!work) return;
+  var sh = canCall() ? mySheet().length : 0, ct = canCall() ? calledToday().length : 0;
+  if (sh) T.push(task('phone', 'Cold calls: ' + sh + ' to call', ct ? ct + ' called today. Keep going.' : 'Your sheet is ready.', '<button class="btn sm flame" data-go="calls" type="button">Start calling</button>'));
+  D.CLIENTS.filter(function(c){ return (c.st === 'onboarding' || c.st === 'building') && canSeeCli(c); }).slice(0, 3).forEach(function(c){ var P_ = onbPct(c); if (!P_.next) return;
+    T.push(task('users', 'Onboarding ' + esc(cliName(c)), 'Next: ' + esc(P_.next.n) + ' · ' + P_.done + ' of ' + P_.total, '<button class="btn sm ghost" data-act="copen" data-id="' + c.id + '" type="button">Open</button>',
+      '<div class="cbar mini"><i style="width:' + P_.pct + '%"></i></div>')); });
+}
+TABOF.calls = 'leads';
+
+/* ---------------------------------------------------------------- swipe down to close any sheet ---- */
+(function(){
+  var S = null;
+  function end(cancel){ if (!S) return; var s = S; S = null; if (!s.on) return;
+    var v = s.dy / Math.max(1, Date.now() - s.t1), far = s.dy > Math.min(150, s.p.offsetHeight * .22) || (v > .55 && s.dy > 36);
+    s.p.classList.remove('dragging'); s.p.style.transform = ''; s.sh.style.backgroundColor = '';
+    if (!cancel && far) { s.p.classList.add('flung'); setTimeout(function(){ s.p.classList.remove('flung'); }, 500); closeSheet(s.sh.id); } }
+  document.addEventListener('touchstart', function(e){
+    S = null; if (e.touches.length !== 1) return;
+    var sh = e.target.closest && e.target.closest('.sheet.on'); if (!sh || sh.id === 'confirm') return;
+    var p = sh.querySelector('.panel'); if (!p || !p.contains(e.target) || window.innerWidth >= 1024) return;
+    if (e.target.closest('input, textarea, select, .phs, .lphotos, .gmapw, .scroll, iframe')) return;
+    var t = e.touches[0]; S = { p: p, sh: sh, x: t.clientX, y: t.clientY, top: p.scrollTop <= 0, on: false, dy: 0, t1: Date.now() };
+  }, { passive: true });
+  document.addEventListener('touchmove', function(e){
+    if (!S) return; var t = e.touches[0], dx = t.clientX - S.x, dy = t.clientY - S.y;
+    if (!S.on) {
+      if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) { S = null; return; }
+      if (dy < -4 || !S.top || S.p.scrollTop > 0) { S = null; return; }
+      if (dy < 8) return;
+      S.on = true; S.y = t.clientY; S.t1 = Date.now(); S.p.classList.add('dragging');
+    }
+    S.dy = Math.max(0, t.clientY - S.y); var d = S.dy < 0 ? 0 : S.dy;
+    S.p.style.transform = 'translateY(' + d + 'px)';
+    S.sh.style.backgroundColor = 'rgba(0,0,0,' + (0.62 * Math.max(0, 1 - d / 520)).toFixed(3) + ')';
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchend', function(){ end(false); });
+  document.addEventListener('touchcancel', function(){ end(true); });
+})();
+;(function(){
+
+/* ============================== Liftopedia: cinematic episodes ==============================
+   Built from learning research: hook in the first seconds, open loops, short learner-paced steps (segmenting),
+   one signal colour (signaling), a story per lesson, learn by doing, and picture quizzes for recall (testing effect).
+   Every episode explains WHY a service matters, never HOW we do it. */
+var K = { ink: '#0E0C0B', ash: '#1C1917', dusk: '#2B2623', smoke: '#3A3430', stone: '#5D5650', fog: '#8E867C', mist: '#B9B1A6', bone: '#E9E2D6', paper: '#F4EFE7', skin: '#CDC4B7', sig: '#FF6600' };
+var FONT_D = 'Anton, Impact, sans-serif', FONT_S = 'Sora, system-ui, sans-serif';
+var DEFS = '<defs>' +
+  '<linearGradient id="kDay" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3D3834"/><stop offset="1" stop-color="#25211F"/></linearGradient>' +
+  '<linearGradient id="kNight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0C0E13"/><stop offset="1" stop-color="#1C1C21"/></linearGradient>' +
+  '<linearGradient id="kDusk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17161A"/><stop offset=".75" stop-color="#38302B"/><stop offset="1" stop-color="#4A3F37"/></linearGradient>' +
+  '<radialGradient id="kPool" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#E9E2D6" stop-opacity=".2"/><stop offset="1" stop-color="#E9E2D6" stop-opacity="0"/></radialGradient>' +
+  '<radialGradient id="kSpot" cx=".5" cy=".4" r=".75"><stop offset="0" stop-color="#302B28"/><stop offset="1" stop-color="#0A0908"/></radialGradient>' +
+  '<radialGradient id="kVig" cx=".5" cy=".45" r=".78"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".72"/></radialGradient>' +
+  '<radialGradient id="kGlow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#F4EFE7" stop-opacity=".6"/><stop offset="1" stop-color="#F4EFE7" stop-opacity="0"/></radialGradient>' +
+  '<radialGradient id="kSigG" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FF6600" stop-opacity=".5"/><stop offset="1" stop-color="#FF6600" stop-opacity="0"/></radialGradient>' +
+  '<filter id="kBlur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3"/></filter>' +
+  '<filter id="kMush" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="5"/></filter>' +
+  '<pattern id="kHatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="12" fill="#6E665E"/><rect x="6" width="6" height="12" fill="#3A3430"/></pattern>' +
+  '</defs>';
+
+/* ---------- tiny icon set (24 grid) ---------- */
+var GL = {
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  calok: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m9 15 2 2 4-4"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  plug: '<path d="M9 3v5M15 3v5"/><path d="M6.5 8h11v3a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5V21"/>',
+  house: '<path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>',
+  pin: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>',
+  camera: '<rect x="3" y="7" width="18" height="13" rx="3"/><path d="M8.5 7 10 4.5h4L15.5 7"/><circle cx="12" cy="13.5" r="3.6"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  x: '<path d="m6 6 12 12M18 6 6 18"/>',
+  chat: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V17A2.5 2.5 0 0 1 4 14.5z"/>',
+  coin: '<circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.2c-.6-.8-1.5-1.2-2.6-1.2-1.5 0-2.6.8-2.6 2s1.1 1.7 2.6 2 2.7.8 2.7 2.1-1.2 2-2.7 2c-1.2 0-2.2-.5-2.8-1.3M12 6.5V8M12 16v1.5"/>',
+  robot: '<rect x="5" y="8" width="14" height="11" rx="3.5"/><path d="M12 4v4"/><circle cx="12" cy="3.5" r="1"/><path d="M9.5 13.2h0M14.5 13.2h0" stroke-width="2.8"/>',
+  ear: '<path d="M7 9a5 5 0 0 1 10 0c0 3-2.5 4-3 6.5S12 21 9.5 20"/><path d="M10 9.5a2 2 0 0 1 4 0c0 1.2-1 1.6-1.5 2.4"/>',
+  sprout: '<path d="M12 21v-9"/><path d="M12 13c-4 0-6-2.5-6-6 4 0 6 2.5 6 6z"/><path d="M12 11c0-3 2-5 5.5-5 0 3-2 5-5.5 5z"/>',
+  people: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.4"/><path d="M15 14.2a4.5 4.5 0 0 1 6 4.3"/>',
+  door: '<path d="M6 21V4h12v17"/><path d="M3 21h18"/><circle cx="14.5" cy="12.5" r=".9"/>',
+  eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  news: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7 9h6M7 12h10M7 15h10"/>',
+  board: '<rect x="3" y="4" width="18" height="10" rx="1.5"/><path d="M8 14v7M16 14v7M6 8h8"/>',
+  gallery: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 17 5-4.5 4 3 3-2 4 3"/>',
+  form: '<rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  tag: '<path d="M3.5 12.5V5A1.5 1.5 0 0 1 5 3.5h7.5l8 8-8 8z"/><circle cx="8" cy="8" r="1.5"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
+  moon: '<path d="M19 14.5A7.5 7.5 0 1 1 9.5 5a6 6 0 0 0 9.5 9.5z"/>',
+  smile: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h0M15 9.5h0" stroke-width="2.6"/>',
+  mad: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 16.5a4.5 4.5 0 0 1 7 0"/><path d="m8 8.5 2.5 1.2M16 8.5l-2.5 1.2"/>',
+  cake: '<path d="M4 20h16v-7H4z"/><path d="M4 15.5c2 1.4 4-1.4 6 0s4-1.4 6 0 4 0 4 0"/><path d="M12 13V8.5"/><path d="M12 4.5c1 1.2 1 2.2 0 3-1-.8-1-1.8 0-3z"/>',
+  polish: '<rect x="7" y="10" width="10" height="11" rx="2"/><path d="M10 10V4h4v6"/>',
+  crab: '<ellipse cx="12" cy="14" rx="6" ry="4"/><path d="M6 13 3 10M18 13l3-3M7 17l-3 2M17 17l3 2M9.5 10.5 8.5 7M14.5 10.5l1-3.5"/><path d="M6.5 6.5 8.5 7 8 4.8M17.5 6.5l-2 .5.5-2.2"/>',
+  cup: '<path d="M5 9h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M9 3c-1 1.5 1 2 0 4M13 3c-1 1.5 1 2 0 4"/>',
+  wrench: '<path d="M14.5 5.5a4 4 0 0 0 4.9 5L11 19a2 2 0 1 1-3-3l8.5-8.4a4 4 0 0 0-2-2.1z"/>',
+  hanger: '<path d="M12 7.5a2 2 0 1 1 2-2"/><path d="M12 7.5V9L3 15.5h18L12 9"/>',
+  scissors: '<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M7.8 16 17 4M16.2 16 7 4"/>',
+  taco: '<path d="M3 17a9 9 0 0 1 18 0z"/><path d="M6 14c1-1 2 0 3-1s2 0 3-1 2 0 3-1 2 0 3 0"/>',
+  dress: '<path d="M9.5 3h5l-1 4.5L18 20H6l4.5-12.5z"/>',
+  star: '<path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z"/>'
+};
+var GLF = { star: 1, heart: 1, play: 1 };
+function gl(n, x, y, s, c, w){ var f = GLF[n]; return '<g transform="translate(' + x + ' ' + y + ') scale(' + (s || 1) + ')" fill="' + (f ? c : 'none') + '" stroke="' + (f ? 'none' : c) + '" stroke-width="' + (w || 1.8) + '" stroke-linecap="round" stroke-linejoin="round">' + GL[n] + '</g>'; }
+function T(x, y, txt, sz, c, o){ o = o || {}; return '<text x="' + x + '" y="' + y + '" font-family="' + (o.d ? FONT_D : FONT_S) + '" font-size="' + sz + '" font-weight="' + (o.w || (o.d ? 400 : 700)) + '" fill="' + c + '"' + (o.a ? ' text-anchor="' + o.a + '"' : '') + (o.ls ? ' letter-spacing="' + o.ls + '"' : '') + '>' + txt + '</text>'; }
+function starPath(cx, cy, r, c, cls){ return '<g class="' + (cls || '') + '">' + gl('star', cx - r, cy - r, r / 12, c) + '</g>'; }
+function starsRow(x, y, n, sz, c){ var h = ''; for (var i = 0; i < 5; i++) h += gl('star', x + i * (sz + 2), y, sz / 24, i < n ? (c || K.ink) : '#CFC6BA'); return h; }
+function ring(x, y, r){ return '<g class="pring" pointer-events="none"><circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + K.paper + '" stroke-width="2.4"/><circle class="r2" cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + K.paper + '" stroke-width="1.6"/></g>'; }
+
+/* ---------- sets ---------- */
+function skyline(c, lit){
+  var B = [[0, 58, 120], [54, 46, 86], [96, 72, 150], [164, 42, 104], [202, 66, 136], [264, 40, 94], [300, 64, 126]], h = '';
+  B.forEach(function(b, i){ var t = 470 - b[2]; h += '<rect x="' + b[0] + '" y="' + t + '" width="' + b[1] + '" height="' + b[2] + '" fill="' + c + '"/>';
+    if (lit) for (var r = t + 14; r < 452; r += 22) for (var q = b[0] + 8; q < b[0] + b[1] - 8; q += 14) if ((r * 7 + q * 3 + i) % 5 === 0) h += '<rect x="' + q + '" y="' + r + '" width="6" height="9" fill="#E9E2D6" opacity=".34"/>'; });
+  return h;
+}
+function ground(c){ return '<rect y="470" width="360" height="170" fill="' + c + '"/><path d="M0 470.5h360" stroke="#E9E2D6" stroke-opacity=".12"/><path d="M0 560h360" stroke="#E9E2D6" stroke-opacity=".06" stroke-dasharray="20 16"/>'; }
+function pool(x, y, w){ return '<ellipse cx="' + x + '" cy="' + y + '" rx="' + w + '" ry="' + (w * .24) + '" fill="url(#kPool)"/>'; }
+function bg(k){
+  if (k === 'night') { var st = ''; [[30, 60], [80, 110], [120, 40], [170, 90], [214, 50], [60, 190], [150, 160], [330, 70], [250, 200], [20, 250], [196, 230]].forEach(function(p, i){ st += '<circle class="tw" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (i % 3 ? 1 : 1.5) + '" fill="#F4EFE7" style="animation-delay:' + (i * .41 % 3).toFixed(2) + 's"/>'; });
+    return '<rect width="360" height="640" fill="url(#kNight)"/>' + st + '<circle cx="286" cy="118" r="44" fill="#F4EFE7" opacity=".06"/><path d="M296 96a24 24 0 1 0 0 44 19 19 0 1 1 0-44z" fill="#E9E2D6"/>' + skyline('#111217', 1) + ground('#0A0A0C'); }
+  if (k === 'dusk') return '<rect width="360" height="640" fill="url(#kDusk)"/><circle cx="250" cy="452" r="70" fill="#E9E2D6" opacity=".07"/>' + skyline('#1D1A19', 1) + ground('#121110');
+  if (k === 'room') return '<rect width="360" height="640" fill="#221E1B"/><rect y="470" width="360" height="170" fill="#141210"/><path d="M0 470.5h360" stroke="#E9E2D6" stroke-opacity=".1"/>' +
+    '<rect x="222" y="110" width="104" height="150" rx="4" fill="#0D0F14" stroke="#3A3430" stroke-width="6"/><path d="M274 110v150M222 185h104" stroke="#3A3430" stroke-width="4"/><path d="M304 132a12 12 0 1 0 0 22 9.5 9.5 0 1 1 0-22z" fill="#E9E2D6" opacity=".8"/>' +
+    '<ellipse cx="80" cy="150" rx="90" ry="70" fill="url(#kGlow)" opacity=".12"/><path d="M80 60v40" stroke="#3A3430" stroke-width="2"/><path d="M64 100h32l-6 18H70z" fill="#5D5650"/>';
+  if (k === 'map') { var m = '<rect width="360" height="640" fill="#171513"/>';
+    for (var i = 0; i < 7; i++) for (var j = 0; j < 11; j++) m += '<rect x="' + (i * 56 - 10) + '" y="' + (j * 64 - 10) + '" width="40" height="46" rx="4" fill="' + ((i * 3 + j) % 7 === 0 ? '#1D211C' : '#211E1B') + '"/>';
+    return m + '<path d="M-10 300 C 90 280, 140 360, 380 330" stroke="#2C2825" stroke-width="22" fill="none"/><path d="M-10 300 C 90 280, 140 360, 380 330" stroke="#E9E2D6" stroke-opacity=".12" stroke-width="1.5" stroke-dasharray="8 10" fill="none"/>'; }
+  if (k === 'plain') return '<rect width="360" height="640" fill="url(#kSpot)"/>';
+  return '<rect width="360" height="640" fill="url(#kDay)"/><circle cx="278" cy="150" r="44" fill="#E9E2D6" opacity=".1"/><circle cx="278" cy="150" r="92" fill="#E9E2D6" opacity=".04"/>' + skyline('#2C2826', 0) + ground('#161412');
+}
+function S(k, body, cam){ var Y = k === 'plain' || k === 'map' ? 300 : 470; return '<svg class="lv-svg" viewBox="0 0 360 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' + DEFS + '<g class="cam ' + (cam || 'push') + '">' + bg(k) + '<g transform="translate(180 ' + Y + ') scale(.86) translate(-180 -' + Y + ')">' + body + '</g></g><rect width="360" height="640" fill="url(#kVig)" pointer-events="none"/></svg>'; }
+
+/* ---------- cast ---------- */
+function who(x, y, o){
+  o = o || {}; var s = o.s || 1, t = o.tone || K.fog, hd = o.head || K.skin, hc = o.hair || K.ink, leg = o.leg || K.smoke, mood = o.mood || 'happy';
+  var arm = function(d){ return '<path d="' + d + '" fill="none" stroke="' + t + '" stroke-width="11" stroke-linecap="round"/>'; };
+  var A = { stand: arm('M-23 -108Q-31 -86 -28 -64') + arm('M23 -108Q31 -86 28 -64'),
+    phone: arm('M-22 -108Q-30 -82 -6 -86') + arm('M22 -108Q30 -82 6 -86') + '<rect x="-10" y="-104" width="20" height="30" rx="4" fill="#090808" stroke="#5D5650" stroke-width="1.5"/><rect x="-7" y="-101" width="14" height="22" rx="2" fill="#F4EFE7"/>',
+    wave: arm('M-23 -108Q-31 -86 -28 -64') + arm('M23 -108Q42 -124 38 -152'),
+    busy: arm('M-22 -106Q-10 -84 16 -90') + arm('M22 -106Q38 -96 36 -86'),
+    point: arm('M-23 -108Q-31 -86 -28 -64') + arm('M22 -108Q44 -104 60 -112'),
+    cross: arm('M-22 -106Q-4 -86 20 -96') + arm('M22 -106Q4 -90 -20 -94'),
+    shrug: arm('M-22 -106Q-46 -100 -42 -124') + arm('M22 -106Q46 -100 42 -124') };
+  var mouth = { happy: 'M-7 -133Q0 -126 7 -133', sad: 'M-7 -128Q0 -134 7 -128', meh: 'M-6 -130H6', mad: 'M-6 -128Q0 -133 6 -128' };
+  var top = o.top || 'short', back = top === 'long' ? '<path d="M-25 -142Q-27 -171 0 -171Q27 -171 25 -142L27 -104Q14 -110 12 -122H-12Q-14 -110 -27 -104Z" fill="' + hc + '"/>' : '';
+  var TOP = { short: '<path d="M-21 -142Q-23 -167 0 -167Q23 -167 21 -142Q14 -158 -2 -157Q-15 -156 -21 -142Z" fill="' + hc + '"/>',
+    long: '<path d="M-21 -144Q-20 -165 0 -165Q20 -165 21 -144Q8 -157 -10 -152Z" fill="' + hc + '"/>',
+    bun: '<path d="M-21 -140Q-23 -166 0 -166Q23 -166 21 -140Q16 -156 0 -156Q-16 -156 -21 -140Z" fill="' + hc + '"/><circle cx="0" cy="-171" r="9" fill="' + hc + '"/>',
+    chef: '<rect x="-18" y="-165" width="36" height="9" rx="3" fill="#F4EFE7"/><path d="M-18 -161Q-28 -179 -10 -182Q-2 -197 10 -184Q29 -183 18 -161Z" fill="#F4EFE7"/>',
+    cap: '<path d="M-21 -148Q-21 -168 0 -168Q21 -168 21 -148Z" fill="' + hc + '"/><path d="M12 -150H35Q37 -146 31 -145H12Z" fill="' + hc + '"/>',
+    bald: '' };
+  var face = '<circle cx="-7.5" cy="-143" r="2.4" fill="#0E0C0B"/><circle cx="7.5" cy="-143" r="2.4" fill="#0E0C0B"/>' +
+    (mood === 'wow' ? '<ellipse cx="0" cy="-130" rx="3.4" ry="4" fill="#0E0C0B"/>' : '<path d="' + mouth[mood] + '" fill="none" stroke="#0E0C0B" stroke-width="2.4" stroke-linecap="round"/>') +
+    (mood === 'mad' ? '<path d="M-12 -152 -4 -149M12 -152 4 -149" stroke="#0E0C0B" stroke-width="2.4" stroke-linecap="round"/>' : '') +
+    (mood === 'sad' ? '<path d="M-12 -149 -4 -152M12 -149 4 -152" stroke="#0E0C0B" stroke-width="2.2" stroke-linecap="round"/>' : '');
+  return '<g transform="translate(' + x + ' ' + y + ') scale(' + (o.flip ? -s : s) + ' ' + s + ')">' +
+    '<ellipse cx="0" cy="0" rx="34" ry="6" fill="#000" opacity=".45"/>' +
+    '<rect x="-15" y="-62" width="12" height="62" rx="6" fill="' + leg + '"/><rect x="3" y="-62" width="12" height="62" rx="6" fill="' + leg + '"/>' + back +
+    '<path d="M-26 -58-24 -104Q-24 -120 -8 -120H8Q24 -120 24 -104L26 -58Z" fill="' + t + '"/>' +
+    (o.apron ? '<path d="M-15 -100H15V-60H-15Z" fill="#F4EFE7" opacity=".92"/>' : '') + (o.tool ? '' : '') +
+    A[o.pose || 'stand'] + (o.pose === 'phone' ? '<circle cx="0" cy="-128" r="34" fill="url(#kGlow)" opacity=".3"/>' : '') +
+    '<circle cx="0" cy="-142" r="21" fill="' + hd + '"/>' + TOP[top] +
+    (o.beard ? '<path d="M-16 -140Q-15 -116 0 -115Q15 -116 16 -140Q9 -127 0 -127Q-9 -127 -16 -140Z" fill="' + hc + '"/>' : '') + face + '</g>';
+}
+function bubble(x, y, w, txt, o){ o = o || {}; var h = o.h || 46, dark = o.dark;
+  return '<g class="pop ' + (o.cls || '') + '" style="animation-delay:' + (o.d || .2) + 's"><rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="16" fill="' + (dark ? K.ink : K.paper) + '"' + (dark ? ' stroke="#5D5650"' : '') + '/>' +
+    '<path d="M' + (x + (o.tail || 26)) + ' ' + (y + h - 1) + 'l' + (o.tl || -6) + ' 16 18-16z" fill="' + (dark ? K.ink : K.paper) + '"/>' +
+    (o.glyph ? gl(o.glyph, x + w / 2 - 14 + (txt ? -w / 2 + 26 : 0), y + h / 2 - 14, 1.15, o.gc || K.ink) : '') +
+    (txt ? T(x + (o.glyph ? 52 : w / 2), y + h / 2 + 5.5, txt, o.fs || 15, dark ? K.paper : K.ink, { a: o.glyph ? null : 'middle' }) : '') + '</g>'; }
+function think(x, y, inner){ return '<g class="pop" style="animation-delay:.35s"><circle cx="' + (x - 34) + '" cy="' + (y + 66) + '" r="5" fill="#F4EFE7"/><circle cx="' + (x - 22) + '" cy="' + (y + 52) + '" r="8" fill="#F4EFE7"/><ellipse cx="' + x + '" cy="' + y + '" rx="44" ry="36" fill="#F4EFE7"/>' + inner + '</g>'; }
+
+/* ---------- props ---------- */
+function store(x, y, o){
+  o = o || {}; var w = o.w || 220, h = o.h || 250, L = -w / 2, n = 8, sw = w / n, aw = '', lit = !o.closed;
+  for (var i = 0; i < n; i++) aw += '<path d="M' + (L + i * sw) + ' ' + (-h + 68) + 'h' + sw + 'v20q' + (-sw / 2) + ' 13 ' + (-sw) + ' 0z" fill="' + (i % 2 ? (o.aw2 || K.stone) : (o.aw1 || K.mist)) + '"/>';
+  return '<g transform="translate(' + x + ' ' + y + ')"' + (o.fade ? ' opacity="' + o.fade + '"' : '') + '><ellipse cx="0" cy="3" rx="' + (w * .56) + '" ry="10" fill="#000" opacity=".4"/>' +
+    '<rect x="' + L + '" y="' + (-h) + '" width="' + w + '" height="' + h + '" fill="' + (o.wall || '#2E2926') + '"/><rect x="' + L + '" y="' + (-h) + '" width="' + w + '" height="2" fill="#E9E2D6" opacity=".2"/>' +
+    '<rect x="' + (L + 16) + '" y="' + (-h + 14) + '" width="' + (w - 32) + '" height="42" rx="4" fill="#0E0C0B"/>' + T(0, -h + 45, o.name || '', o.fs || 22, K.bone, { d: 1, a: 'middle', ls: 1.4 }) + aw +
+    '<rect x="' + (L + 16) + '" y="' + (-h + 108) + '" width="' + (w * .5) + '" height="96" rx="3" fill="' + (lit ? '#3E3631' : '#141312') + '"/>' +
+    (lit ? '<rect x="' + (L + 16) + '" y="' + (-h + 108) + '" width="' + (w * .5) + '" height="96" rx="3" fill="url(#kGlow)" opacity=".45"/>' : '') +
+    (o.glyph ? gl(o.glyph, L + 16 + w * .25 - 22, -h + 134, 1.85, lit ? K.paper : '#3A3430', 1.6) : '') +
+    '<rect x="' + (w / 2 - 72) + '" y="-118" width="52" height="118" fill="#151312"/><circle cx="' + (w / 2 - 28) + '" cy="-58" r="2.6" fill="#8E867C"/>' +
+    (o.closed ? '<g class="swing"><path d="M' + (w / 2 - 54) + ' -100l8-10 8 10" stroke="#8E867C" fill="none"/><rect x="' + (w / 2 - 68) + '" y="-100" width="44" height="20" rx="2" fill="#F4EFE7"/>' + T(w / 2 - 46, -86, 'CLOSED', 9, K.ink, { a: 'middle' }) + '</g>' : '') +
+    (o.pole ? '<rect x="' + (L - 14) + '" y="-150" width="12" height="74" rx="6" fill="url(#kHatch)"/>' : '') + '</g>';
+}
+function truck(x, y, o){
+  o = o || {}; var open = !o.closed;
+  return '<g transform="translate(' + x + ' ' + y + ')"' + (o.fade ? ' opacity="' + o.fade + '"' : '') + '><ellipse cx="14" cy="2" rx="140" ry="10" fill="#000" opacity=".45"/>' +
+    '<rect x="-112" y="-154" width="196" height="128" rx="12" fill="#D9D1C4"/><rect x="-112" y="-60" width="196" height="14" fill="#8E867C"/>' +
+    '<path d="M84 -132H118Q128 -132 132 -120L142 -80V-26H84Z" fill="#B9B1A6"/><path d="M92 -124H116Q121 -124 124 -116L130 -92H92Z" fill="#1C1917"/>' +
+    '<rect x="-94" y="-130" width="118" height="58" rx="3" fill="' + (open ? '#2B2421' : '#5D5650') + '"/>' + (open ? '<rect x="-94" y="-130" width="118" height="58" rx="3" fill="url(#kGlow)" opacity=".35"/>' + gl('taco', -50, -116, 1.3, K.paper, 1.6) : '') +
+    '<path d="M-100 -134H30L20 -152H-90Z" fill="#5D5650"/>' +
+    '<rect x="-74" y="-184" width="120" height="30" rx="4" fill="#0E0C0B"/>' + T(-14, -162, o.name || 'TACOS', 18, K.bone, { d: 1, a: 'middle', ls: 1.4 }) +
+    '<circle cx="-64" cy="-26" r="22" fill="#0E0C0B" stroke="#3A3430" stroke-width="6"/><circle cx="-64" cy="-26" r="6" fill="#8E867C"/><circle cx="100" cy="-26" r="22" fill="#0E0C0B" stroke="#3A3430" stroke-width="6"/><circle cx="100" cy="-26" r="6" fill="#8E867C"/>' +
+    (open ? '<g class="steam" stroke="#F4EFE7" stroke-width="3" fill="none" stroke-linecap="round" opacity=".5"><path d="M-62 -196q-8-12 0-24t0-24"/><path d="M-36 -200q-8-12 0-24t0-24"/><path d="M-10 -196q-8-12 0-24t0-24"/></g>' : '') + '</g>';
+}
+function car(x, y, smoke){
+  return '<g transform="translate(' + x + ' ' + y + ')"><ellipse cx="0" cy="2" rx="118" ry="9" fill="#000" opacity=".45"/>' +
+    '<path d="M-108 -28V-56Q-108 -66 -96 -68L-62 -74-36 -108Q-30 -114 -20 -114H40Q50 -114 56 -106L82 -74 100 -70Q110 -67 110 -56V-28Z" fill="#8E867C"/>' +
+    '<path d="M-28 -102H8V-76H-50ZM16 -102H44L64 -76H16Z" fill="#1C1917"/>' +
+    (smoke ? '<path d="M64 -74 100 -100" stroke="#5D5650" stroke-width="5" stroke-linecap="round"/>' : '') +
+    '<circle cx="-62" cy="-28" r="22" fill="#0E0C0B" stroke="#3A3430" stroke-width="6"/><circle cx="66" cy="-28" r="22" fill="#0E0C0B" stroke="#3A3430" stroke-width="6"/><circle cx="-62" cy="-28" r="6" fill="#B9B1A6"/><circle cx="66" cy="-28" r="6" fill="#B9B1A6"/>' +
+    (smoke ? '<g class="smoke" fill="#B9B1A6"><circle cx="82" cy="-108" r="12" opacity=".5"/><circle cx="96" cy="-132" r="16" opacity=".35"/><circle cx="84" cy="-160" r="20" opacity=".22"/></g>' : '') + '</g>';
+}
+function robot(x, y, awake){
+  return '<g transform="translate(' + x + ' ' + y + ')"><ellipse cx="0" cy="2" rx="42" ry="7" fill="#000" opacity=".45"/>' +
+    '<rect x="-34" y="-74" width="68" height="62" rx="18" fill="#B9B1A6"/><rect x="-22" y="-12" width="14" height="12" rx="4" fill="#5D5650"/><rect x="8" y="-12" width="14" height="12" rx="4" fill="#5D5650"/>' +
+    '<path d="M0 -146V-168" stroke="#8E867C" stroke-width="4"/><circle cx="0" cy="-172" r="7" fill="' + (awake ? K.sig : '#5D5650') + '"' + (awake ? ' class="blinkon"' : '') + '/>' +
+    '<rect x="-44" y="-148" width="88" height="72" rx="22" fill="#E9E2D6"/><rect x="-32" y="-136" width="64" height="44" rx="14" fill="#0E0C0B"/>' +
+    (awake ? '<circle class="blink" cx="-13" cy="-114" r="6" fill="#F4EFE7"/><circle class="blink" cx="13" cy="-114" r="6" fill="#F4EFE7"/><path d="M-9 -101Q0 -95 9 -101" stroke="#F4EFE7" stroke-width="2.4" fill="none" stroke-linecap="round"/>'
+      : '<path d="M-19 -114h12M7 -114h12" stroke="#8E867C" stroke-width="3" stroke-linecap="round"/>' + T(40, -156, 'z', 16, K.mist, { d: 1 }) + T(52, -172, 'z', 12, K.fog, { d: 1 })) +
+    '<path d="M-34 -56Q-52 -50 -52 -30M34 -56Q52 -50 52 -30" stroke="#B9B1A6" stroke-width="10" stroke-linecap="round" fill="none"/></g>';
+}
+function cal(x, y, s, o){ o = o || {}; var h = '<g transform="translate(' + x + ' ' + y + ') scale(' + s + ')"><rect width="120" height="110" rx="12" fill="#F4EFE7"/><rect width="120" height="30" rx="12" fill="#5D5650"/><rect y="18" width="120" height="12" fill="#5D5650"/><path d="M30 -8v20M90 -8v20" stroke="#B9B1A6" stroke-width="6" stroke-linecap="round"/>';
+  for (var i = 0; i < 12; i++) { var cx = 18 + (i % 4) * 28, cy = 48 + Math.floor(i / 4) * 22, on = (o.marks || []).indexOf(i) > -1;
+    h += on ? '<circle cx="' + cx + '" cy="' + cy + '" r="9" fill="' + (o.sig ? K.sig : K.ink) + '"/>' : '<circle cx="' + cx + '" cy="' + cy + '" r="3" fill="#B9B1A6"/>'; }
+  return h + '</g>'; }
+function photo(x, y, w, h, good){
+  var cx = x + w / 2, cy = y + h * .56;
+  var food = '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + (good ? '#4A403A' : '#201C1A') + '"/>' +
+    '<ellipse cx="' + cx + '" cy="' + cy + '" rx="' + (w * .36) + '" ry="' + (h * .2) + '" fill="' + (good ? '#F4EFE7' : '#5D5650') + '"/>' +
+    gl('crab', cx - w * .18, cy - h * .2, w * .015, good ? K.sig : '#3A3430', 2) +
+    (good ? '<circle cx="' + (x + w * .78) + '" cy="' + (y + h * .2) + '" r="' + (w * .12) + '" fill="url(#kGlow)" opacity=".8"/><path d="M' + (x + w * .24) + ' ' + (cy + h * .14) + 'q' + (w * .06) + ' ' + (-h * .05) + ' ' + (w * .12) + ' 0" stroke="#5D5650" stroke-width="3" fill="none"/>' : '');
+  return '<g><rect x="' + (x - 8) + '" y="' + (y - 8) + '" width="' + (w + 16) + '" height="' + (h + 16) + '" rx="6" fill="#F4EFE7"/>' + (good ? food : '<g filter="url(#kMush)">' + food + '</g><rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="#000" opacity=".35"/>') + '</g>';
+}
+function lever(x, y, on, hot){
+  return '<g transform="translate(' + x + ' ' + y + ')"' + (hot ? ' class="hot"' : '') + '><rect x="-46" y="-26" width="92" height="52" rx="26" fill="' + (on ? '#F4EFE7' : '#2B2623') + '" stroke="#5D5650" stroke-width="2"/><circle cx="' + (on ? 20 : -20) + '" cy="0" r="20" fill="' + (on ? K.sig : '#8E867C') + '"/>' + gl('plug', (on ? 20 : -20) - 12, -12, 1, on ? K.ink : K.ink) + '</g>' + (hot ? ring(x - 20, y, 30) : '');
+}
+function easel(x, y, covered, hot){
+  return '<g transform="translate(' + x + ' ' + y + ')"><path d="M-60 0-30 -230M60 0 30 -230M0 -230V0" stroke="#5D5650" stroke-width="7" stroke-linecap="round"/>' +
+    '<g transform="translate(-100 -272)">' + win(0, 0, 200, 156, 'new', { glyph: 'polish', url: 'ninasnails.com', btn: 'Book' }) + '</g>' +
+    (covered ? '<g class="' + (hot ? 'hot' : '') + '"><path d="M-108 -284Q0 -302 108 -284L114 -104Q56 -90 0 -102Q-56 -90 -114 -104Z" fill="#8E867C"/><path d="M-66 -276Q-56 -196 -70 -104M-10 -290Q-2 -200 -14 -100M48 -280Q56 -190 44 -100" stroke="#5D5650" stroke-width="2" fill="none"/></g>' + (hot ? ring(0, -192, 40) : '') : '') + '</g>';
+}
+/* a website window */
+function win(x, y, w, h, mode, o){
+  o = o || {}; var dark = mode === 'dark', old = mode === 'old', r = '<g transform="translate(' + x + ' ' + y + ')">';
+  r += '<rect width="' + w + '" height="' + h + '" rx="12" fill="' + (dark ? '#0E0D0C' : old ? '#B5AC9F' : '#F4EFE7') + '" stroke="#5D5650" stroke-width="2"/>';
+  r += '<path d="M0 12A12 12 0 0 1 12 0H' + (w - 12) + 'A12 12 0 0 1 ' + w + ' 12V24H0Z" fill="' + (dark ? '#1C1917' : '#D6CDBF') + '"/><circle cx="14" cy="12" r="3.2" fill="#8E867C"/><circle cx="24" cy="12" r="3.2" fill="#8E867C"/><circle cx="34" cy="12" r="3.2" fill="#8E867C"/>';
+  if (o.url != null) r += '<g class="' + (o.urlCls || '') + '"><rect x="46" y="5" width="' + (w - 58) + '" height="14" rx="7" fill="' + (o.url ? '#F4EFE7' : 'none') + '"' + (o.url ? '' : ' stroke="#8E867C" stroke-dasharray="4 3"') + '/>' + (o.url ? T(54, 15.5, o.url, 9, K.ink, { w: 600 }) : '') + '</g>';
+  var p = 12, W = w - 2 * p, hy = 34;
+  if (dark) return r + T(w / 2, h / 2 + 18, '?', 46, '#3A3430', { d: 1, a: 'middle' }) + '</g>';
+  if (old) { r += '<g transform="rotate(-2 ' + (w / 2) + ' ' + (h / 2) + ')"><rect x="' + (p + 6) + '" y="' + (hy + 4) + '" width="' + (W * .7) + '" height="' + (h * .22) + '" fill="url(#kHatch)" opacity=".7"/>' +
+      '<rect x="' + (p + 2) + '" y="' + (hy + h * .3) + '" width="' + (W * .34) + '" height="7" fill="#8E867C"/><rect x="' + (p + W * .5) + '" y="' + (hy + h * .33) + '" width="' + (W * .3) + '" height="5" fill="#8E867C"/>' +
+      '<rect x="' + (p + 10) + '" y="' + (hy + h * .44) + '" width="' + (W * .25) + '" height="' + (h * .16) + '" fill="#8E867C" opacity=".6"/><rect x="' + (p + W * .45) + '" y="' + (hy + h * .47) + '" width="' + (W * .42) + '" height="4" fill="#8E867C"/><rect x="' + (p + W * .45) + '" y="' + (hy + h * .52) + '" width="' + (W * .3) + '" height="4" fill="#8E867C"/></g>' +
+      '<path d="M' + (w - 2) + ' 26l-34 0M' + (w - 2) + ' 26l-26 22M' + (w - 2) + ' 26l-2 36M' + (w - 26) + ' 26q-8 14 -22 6M' + (w - 14) + ' 38q-12 6 -18 -4" stroke="#F4EFE7" stroke-opacity=".7" stroke-width="1" fill="none"/>' +
+      [[.2, .7], [.5, .8], [.8, .6], [.35, .9], [.65, .4]].map(function(d){ return '<circle cx="' + (w * d[0]) + '" cy="' + (h * d[1]) + '" r="1.6" fill="#5D5650"/>'; }).join('') + '</g>';
+    return r; }
+  var heroH = h * .34;
+  r += '<rect x="' + p + '" y="' + hy + '" width="' + W + '" height="' + heroH + '" rx="8" fill="#5D5650"/>' + (o.glyph ? gl(o.glyph, w / 2 - 20, hy + heroH / 2 - 20, 1.7, K.paper, 1.6) : '');
+  var ly = hy + heroH + 12;
+  r += '<rect x="' + p + '" y="' + ly + '" width="' + (W * .62) + '" height="10" rx="3" fill="#0E0C0B"/>' + (h < 200 ? '' : '<rect x="' + p + '" y="' + (ly + 18) + '" width="' + (W * .85) + '" height="6" rx="3" fill="#B9B1A6"/><rect x="' + p + '" y="' + (ly + 30) + '" width="' + (W * .7) + '" height="6" rx="3" fill="#B9B1A6"/>');
+  if (mode === 'slots') { var sy = ly + 46, sw2 = (W - 16) / 3;
+    ['gallery', 'form', 'cal'].forEach(function(g, i){ var sx = p + i * (sw2 + 8);
+      r += '<rect x="' + sx + '" y="' + sy + '" width="' + sw2 + '" height="' + (h - sy - 14) + '" rx="8" fill="none" stroke="#8E867C" stroke-dasharray="5 4"/>' +
+        '<g class="ong" data-i="' + i + '"><rect x="' + sx + '" y="' + sy + '" width="' + sw2 + '" height="' + (h - sy - 14) + '" rx="8" fill="' + (i === 2 ? K.sig : '#0E0C0B') + '"/>' + gl(g, sx + sw2 / 2 - 14, sy + (h - sy - 14) / 2 - 14, 1.15, i === 2 ? K.ink : K.paper) + '</g>'; });
+    return r + '</g>'; }
+  r += '<rect x="' + p + '" y="' + (h - 44) + '" width="' + (W * .46) + '" height="30" rx="15" fill="' + (o.btnSig ? K.sig : '#0E0C0B') + '"/>' + T(p + W * .23, h - 24, o.btn || 'Call', 12, o.btnSig ? K.ink : K.paper, { a: 'middle' });
+  if (mode === 'broken') [[w * .22, hy + heroH * .5], [w * .76, ly + 10], [p + W * .23, h - 30]].forEach(function(c, i){
+    r += '<g class="tgt offg" data-i="' + i + '"><circle cx="' + c[0] + '" cy="' + c[1] + '" r="22" fill="#000" opacity=".01"/><path d="M' + (c[0] - 16) + ' ' + (c[1] - 12) + 'l10 8-6 6 12 6-4 8 10 4" stroke="#0E0C0B" stroke-width="3" fill="none" stroke-linejoin="round"/><path d="M' + (c[0] - 16) + ' ' + (c[1] - 12) + 'l10 8-6 6 12 6-4 8 10 4" stroke="#F4EFE7" stroke-width="1" fill="none"/>' + ring(c[0], c[1], 24) + '</g>'; });
+  if (mode === 'busy') [[.08, .12, .5, .3], [.5, .2, .46, .26], [.2, .5, .62, .2], [.04, .7, .4, .22], [.52, .62, .44, .3], [.3, .32, .4, .18]].forEach(function(b, i){
+    r += '<g class="pop" style="animation-delay:' + (i * .12) + 's"><rect x="' + (w * b[0]) + '" y="' + (h * b[1]) + '" width="' + (w * b[2]) + '" height="' + (h * b[3]) + '" rx="6" fill="' + (i % 2 ? '#0E0C0B' : '#8E867C') + '" stroke="#F4EFE7" stroke-width="1.5"/>' + gl(['gallery', 'form', 'cal', 'chat', 'bell', 'star'][i], w * (b[0] + b[2] / 2) - 10, h * (b[1] + b[3] / 2) - 10, .85, '#F4EFE7') + '</g>'; });
+  return r + '</g>';
+}
+/* a phone, held up close */
+var SCR = {
+  bar: function(sw){ return T(18, 18, '9:41', 10, K.ink) + '<rect x="' + (sw - 34) + '" y="9" width="18" height="9" rx="2" fill="none" stroke="#0E0C0B"/><rect x="' + (sw - 32) + '" y="11" width="11" height="5" fill="#0E0C0B"/>'; },
+  search: function(sw, sh, o){ var r = SCR.bar(sw) + '<g class="' + (o.hot ? 'hot' : '') + '"><rect x="10" y="34" width="' + (sw - 20) + '" height="36" rx="18" fill="#E2D9CC"/>' + gl('search', 20, 40, 1, K.stone) + T(46, 57, o.q || '', 13, K.ink, { w: 600 }) + '</g>' + (o.hot ? ring(sw / 2, 52, 30) : '');
+    (o.rows || []).forEach(function(rw, i){ var yy = 88 + i * 68; r += '<g class="rowin" style="animation-delay:' + (i * .14) + 's"><rect x="10" y="' + yy + '" width="46" height="46" rx="9" fill="' + (rw[3] ? K.sig : '#B9B1A6') + '"/>' + gl(rw[2] || 'pin', 21, yy + 11, 1, rw[3] ? K.ink : K.paper) + T(66, yy + 18, rw[0], 13, K.ink) + starsRow(66, yy + 26, rw[1], 10) + T(66, yy + 50, rw[4] || 'Open now', 10, K.stone, { w: 500 }) + '<path d="M10 ' + (yy + 60) + 'h' + (sw - 20) + '" stroke="#DED6CA"/></g>'; });
+    return r; },
+  site: function(sw, sh, o){ return SCR.bar(sw) + T(14, 52, o.name || '', 20, K.ink, { d: 1 }) + '<rect x="12" y="64" width="' + (sw - 24) + '" height="' + (sh * .32) + '" rx="10" fill="#5D5650"/>' + gl(o.glyph || 'cake', sw / 2 - 24, 64 + sh * .16 - 24, 2, K.paper, 1.5) +
+      '<rect x="14" y="' + (80 + sh * .32) + '" width="' + (sw * .6) + '" height="9" rx="3" fill="#0E0C0B"/><rect x="14" y="' + (96 + sh * .32) + '" width="' + (sw * .75) + '" height="6" rx="3" fill="#B9B1A6"/>' +
+      gl('clock', 14, 112 + sh * .32, .75, K.stone) + T(34, 125 + sh * .32, o.hours || 'Order anytime', 11, K.stone, { w: 600 }) +
+      '<rect x="14" y="' + (sh - 62) + '" width="' + (sw - 28) + '" height="42" rx="21" fill="' + K.sig + '"/>' + T(sw / 2, sh - 36, o.btn || 'Order', 14, K.ink, { a: 'middle' }); },
+  ring: function(sw, sh, o){ return '<rect width="' + sw + '" height="' + sh + '" rx="18" fill="#141210"/>' + T(sw / 2, 70, o.name || 'New customer', 15, K.paper, { a: 'middle' }) + T(sw / 2, 90, 'calling...', 11, K.fog, { a: 'middle', w: 500 }) +
+      '<g class="ringwave"><circle cx="' + (sw / 2) + '" cy="' + (sh * .42) + '" r="40" fill="none" stroke="#F4EFE7" stroke-opacity=".3"/><circle cx="' + (sw / 2) + '" cy="' + (sh * .42) + '" r="56" fill="none" stroke="#F4EFE7" stroke-opacity=".15"/></g><circle cx="' + (sw / 2) + '" cy="' + (sh * .42) + '" r="30" fill="#5D5650"/>' + gl('people', sw / 2 - 14, sh * .42 - 14, 1.15, K.paper) +
+      '<circle cx="' + (sw * .28) + '" cy="' + (sh - 54) + '" r="22" fill="#5D5650"/>' + gl('x', sw * .28 - 11, sh - 65, .9, K.paper, 2.4) + '<circle cx="' + (sw * .72) + '" cy="' + (sh - 54) + '" r="22" fill="' + K.sig + '"/>' + gl('phone', sw * .72 - 11, sh - 65, .9, K.ink, 2.2); },
+  missed: function(sw, sh){ var r = SCR.bar(sw) + T(14, 54, 'Recents', 18, K.ink, { d: 1 });
+    ['New customer', 'New customer', 'Unknown'].forEach(function(n, i){ var yy = 76 + i * 56; r += '<g class="rowin" style="animation-delay:' + (i * .2) + 's"><circle cx="30" cy="' + (yy + 18) + '" r="16" fill="' + K.sig + '"/>' + gl('phone', 21, yy + 9, .75, K.ink, 2.2) + T(56, yy + 16, n, 12, K.ink) + T(56, yy + 32, 'Missed call', 10, K.stone, { w: 600 }) + '<path d="M14 ' + (yy + 46) + 'h' + (sw - 28) + '" stroke="#DED6CA"/></g>'; });
+    return r; },
+  chat: function(sw, sh, o){ var r = SCR.bar(sw) + T(sw / 2, 48, o.name || '', 13, K.ink, { a: 'middle' }) + '<path d="M10 60h' + (sw - 20) + '" stroke="#DED6CA"/>', yy = 74;
+    (o.msgs || []).forEach(function(m, i){ var me = m[0] === 'r', lines = m[1].split('|'), bh = 16 + lines.length * 16, bw = Math.min(sw - 24, 20 + Math.max.apply(null, lines.map(function(l){ return l.length; })) * 6.7), bx = me ? sw - 12 - bw : 12;
+      r += '<g class="pop" style="animation-delay:' + (.2 + i * .45) + 's"><rect x="' + bx + '" y="' + yy + '" width="' + bw + '" height="' + bh + '" rx="12" fill="' + (me ? '#0E0C0B' : '#DED6CA') + '"/>' + lines.map(function(l, j){ return T(bx + 10, yy + 21 + j * 16, l, 11.5, me ? K.paper : K.ink, { w: 500 }); }).join('') + '</g>'; yy += bh + 10; });
+    return r; },
+  feed: function(sw, sh, o){ var r = SCR.bar(sw) + '<g class="' + (o.roll ? 'feedroll' : '') + '">';
+    for (var i = 0; i < 5; i++) { var yy = 34 + i * 150, vid = o.vid && i === 1;
+      r += '<rect x="10" y="' + yy + '" width="' + (sw - 20) + '" height="138" rx="10" fill="' + (vid ? '#3A3430' : '#B9B1A6') + '"/>' + (vid ? '' : gl(['dress', 'cup', 'cake', 'hanger', 'taco'][i], sw / 2 - 18, yy + 50, 1.5, '#F4EFE7', 1.5));
+      if (vid) r += photo(22, yy + 12, sw - 44, 114, true).replace('<g>', '<g opacity=".9">') + (o.playing ? '<rect x="22" y="' + (yy + 120) + '" width="' + (sw - 44) + '" height="4" rx="2" fill="#5D5650"/><rect class="vbar" x="22" y="' + (yy + 120) + '" width="' + (sw - 44) + '" height="4" rx="2" fill="' + K.sig + '"/>' : '<g class="' + (o.hot ? 'hot' : '') + '"><circle cx="' + (sw / 2) + '" cy="' + (yy + 69) + '" r="24" fill="#0E0C0B" opacity=".75"/>' + gl('play', sw / 2 - 11, yy + 58, .95, K.paper) + '</g>') + (o.hot ? ring(sw / 2, yy + 69, 30) : ''); }
+    return r + '</g>'; },
+  grid: function(sw, sh, o){ var r = SCR.bar(sw) + '<circle cx="34" cy="58" r="18" fill="#5D5650"/>' + gl('hanger', 22, 46, 1, K.paper) + T(62, 54, o.name || '', 13, K.ink) + T(62, 70, (o.n || 0) * 120 + 42 + ' followers', 10, K.stone, { w: 600 });
+    for (var i = 0; i < 6; i++) { var gx = 10 + (i % 3) * ((sw - 20) / 3), gy = 92 + Math.floor(i / 3) * ((sw - 20) / 3), gs = (sw - 20) / 3 - 4;
+      r += '<rect x="' + gx + '" y="' + gy + '" width="' + gs + '" height="' + gs + '" rx="4" fill="#E2D9CC"/>' + (i < 3 ? '' : '<rect x="' + gx + '" y="' + gy + '" width="' + gs + '" height="' + gs + '" rx="4" fill="#B9B1A6"/>' + gl(['dress', 'hanger', 'dress'][i - 3], gx + gs / 2 - 12, gy + gs / 2 - 12, 1, '#F4EFE7'));
+      if (i < 3) r += '<g class="ong" data-i="' + i + '"><rect x="' + gx + '" y="' + gy + '" width="' + gs + '" height="' + gs + '" rx="4" fill="#5D5650"/>' + gl(['dress', 'hanger', 'dress'][i], gx + gs / 2 - 12, gy + gs / 2 - 12, 1, '#F4EFE7') + '<g class="hearts">' + gl('heart', gx + gs - 22, gy + 6, .7, K.sig) + '</g></g>'; }
+    return r; }
+};
+function phone(x, y, w, scr, o){ var h = w * 2, sw = w - 14, sh = h - 14;
+  return '<g transform="translate(' + x + ' ' + y + ')"><ellipse cx="' + (w / 2) + '" cy="' + (h / 2) + '" rx="' + w + '" ry="' + (h * .62) + '" fill="url(#kGlow)" opacity=".16"/>' +
+    '<rect width="' + w + '" height="' + h + '" rx="' + (w * .15) + '" fill="#090808" stroke="#3B3531" stroke-width="2.5"/><g transform="translate(7 7)"><rect width="' + sw + '" height="' + sh + '" rx="' + (w * .11) + '" fill="#F4EFE7"/>' +
+    '<clipPath id="kScr' + Math.round(w) + '"><rect width="' + sw + '" height="' + sh + '" rx="' + (w * .11) + '"/></clipPath><g clip-path="url(#kScr' + Math.round(w) + ')">' + SCR[scr](sw, sh, o || {}) + '</g></g>' +
+    '<rect x="' + (w / 2 - 16) + '" y="12" width="32" height="7" rx="3.5" fill="#090808"/></g>'; }
+function pinP(x, y, s, c, cls){ return '<g class="' + (cls || '') + '"><g transform="translate(' + x + ' ' + y + ') scale(' + s + ')"><path d="M0 0C-4 -10 -16 -18 -16 -30A16 16 0 0 1 16 -30C16 -18 4 -10 0 0Z" fill="' + c + '"/><circle cx="0" cy="-30" r="6" fill="#0E0C0B"/></g></g>'; }
+/* branding items */
+function mark(k, x, y){
+  if (k === 'brand') return '<circle cx="' + x + '" cy="' + y + '" r="15" fill="#0E0C0B" stroke="' + K.sig + '" stroke-width="2"/>' + gl('cup', x - 9, y - 9, .75, K.paper, 2);
+  if (k === 'a') return '<circle cx="' + x + '" cy="' + y + '" r="12" fill="none" stroke="#8E867C" stroke-width="4"/>';
+  if (k === 'b') return '<path d="M' + x + ' ' + (y - 13) + 'l13 22h-26z" fill="#5D5650"/>';
+  if (k === 'c') return '<path d="M' + (x - 14) + ' ' + y + 'q7 -12 14 0t14 0" stroke="#0E0C0B" stroke-width="4" fill="none"/>';
+  return '<rect x="' + (x - 11) + '" y="' + (y - 11) + '" width="22" height="22" fill="#B9B1A6" transform="rotate(12 ' + x + ' ' + y + ')"/>';
+}
+function brandItem(kind, x, y, mk, i, tap){
+  var body = { sign: '<rect x="-46" y="-40" width="92" height="56" rx="6" fill="#D9D1C4"/><path d="M-30 16v30M30 16v30" stroke="#5D5650" stroke-width="6"/>',
+    cup: '<path d="M-26 -44h52l-6 66q-1 10-11 10h-18q-10 0-11-10z" fill="#F4EFE7"/><rect x="-30" y="-52" width="60" height="10" rx="4" fill="#B9B1A6"/>',
+    shirt: '<path d="M-20 -46l-28 14 10 22 12-6v48h52v-48l12 6 10-22-28-14q-10 10-20 10t-20-10z" fill="#B9B1A6"/>',
+    bag: '<path d="M-34 -34h68l-6 66h-56z" fill="#8E867C"/><path d="M-16 -34v-10a16 16 0 0 1 32 0v10" stroke="#5D5650" stroke-width="5" fill="none"/>' }[kind];
+  var my = kind === 'sign' ? -12 : kind === 'cup' ? -8 : kind === 'shirt' ? -6 : 0;
+  return '<g transform="translate(' + x + ' ' + y + ')"><g class="' + (tap ? 'tgt' : '') + '" data-i="' + i + '"><ellipse cx="0" cy="48" rx="40" ry="6" fill="#000" opacity=".4"/>' + body +
+    '<g class="' + (tap ? 'offg' : '') + '" data-i="' + i + '">' + mark(mk, 0, my) + '</g>' + (tap ? '<g class="ong" data-i="' + i + '">' + mark('brand', 0, my) + '</g>' + ring(0, my, 26) : '') + '</g></g>';
+}
+
+/* ---------- the season: a different local business every episode ---------- */
+var EPS = [
+  { id: 'e1', biz: 'Rosa’s Tacos', title: 'Nobody can find Rosa', hook: 'Best tacos in town. Empty street. Why?', svc: 'Why being online matters',
+    poster: function(){ return S('day', pool(180, 472, 150) + truck(178, 470, { name: 'ROSA’S' }) + who(64, 474, { tone: K.bone, apron: 1, top: 'chef', mood: 'happy', hair: '#3A3430' })); },
+    take: [['search', 'People look on phones'], ['x', 'Not found, not picked'], ['pin', 'Be easy to find']],
+    beats: [
+      { t: 'scene', c: 'Rosa makes the best tacos in town.', s: function(){ return EPS[0].poster(); } },
+      { t: 'scene', c: 'But almost nobody comes. Why?', s: function(){ return S('day', truck(178, 470, { name: 'ROSA’S' }) + who(64, 474, { tone: K.bone, apron: 1, top: 'chef', mood: 'sad', hair: '#3A3430' }) + '<g class="roll"><circle cx="0" cy="500" r="16" fill="none" stroke="#5D5650" stroke-width="2" stroke-dasharray="5 4"/><circle cx="0" cy="500" r="9" fill="none" stroke="#5D5650" stroke-width="2"/></g>', 'pan'); } },
+      { t: 'title' },
+      { t: 'scene', c: 'Max is hungry. He grabs his phone.', s: function(){ return S('day', pool(180, 472, 110) + who(180, 474, { pose: 'phone', mood: 'meh', s: 1.15 }) + think(262, 250, gl('taco', 240, 228, 1.8, K.stone, 2))); } },
+      { t: 'tap', cue: 'Tap the search bar', s: function(){ return S('plain', phone(80, 70, 200, 'search', { q: 'tacos near me', hot: 1 }), 'still'); },
+        after: function(){ return S('plain', phone(80, 70, 200, 'search', { q: 'tacos near me', rows: [['Taco Town', 5, 'taco'], ['Big Burrito', 4, 'taco'], ['Taco Hut', 4, 'taco']] }), 'still'); }, c2: 'Three taco places. Rosa isn’t one of them.' },
+      { t: 'scene', c: 'So Max goes somewhere else.', s: function(){ return S('day', truck(70, 470, { name: 'ROSA’S', fade: .5 }) + store(262, 470, { name: 'TACO TOWN', w: 180, h: 230, glyph: 'taco' }) + '<g class="walkR">' + who(150, 476, { flip: 1, mood: 'happy' }) + '</g>', 'pan'); } },
+      { t: 'scene', c: 'If people can’t find you, they can’t pick you.', s: function(){ return S('plain', '<g opacity=".28">' + truck(178, 430, { name: 'ROSA’S' }) + '</g><g class="sweep">' + gl('search', 120, 250, 4.2, K.paper, 1.4) + '</g>'); } },
+      { t: 'scene', c: 'We help people find businesses like Rosa’s.', s: function(){ return S('day', pool(178, 472, 160) + truck(178, 470, { name: 'ROSA’S' }) + pinP(140, 230, 2.2, K.sig, 'pindrop') + who(40, 476, { s: .8, tone: K.stone, flip: 1 }) + who(300, 476, { s: .85, mood: 'happy' }) + who(336, 478, { s: .78, tone: K.mist, top: 'bun' })); } },
+      { t: 'pick', q: 'Where did Max look first?', s: function(){ return S('day', who(180, 474, { pose: 'phone', mood: 'meh', s: 1.15 })); }, o: [['phone', 'His phone'], ['news', 'A newspaper'], ['board', 'A billboard']], a: 0 },
+      { t: 'end' }
+    ] },
+  { id: 'e2', biz: 'Bea’s Bakery', title: 'Open all night', hook: 'How does a closed bakery sell a cake at midnight?', svc: 'Website · Web address · Hosting and care',
+    poster: function(){ return S('night', store(180, 470, { name: 'BEA’S BAKERY', glyph: 'cake', closed: 1, aw1: '#8E867C', aw2: '#3A3430' })); },
+    take: [['house', 'Website = home online'], ['tag', 'Address = the door'], ['plug', 'Hosting = lights on'], ['wrench', 'Care fixes little things']],
+    beats: [
+      { t: 'scene', c: 'It’s 10 at night. Bea’s Bakery is closed.', s: function(){ return EPS[1].poster(); } },
+      { t: 'scene', c: 'Ana needs a birthday cake by tomorrow.', s: function(){ return S('room', who(130, 474, { pose: 'phone', mood: 'sad', top: 'bun', tone: K.fog, hair: '#3A3430', s: 1.1 }) + think(230, 250, gl('cake', 208, 226, 1.9, K.stone, 2))); } },
+      { t: 'title' },
+      { t: 'tap', cue: 'Tap Bea’s Bakery', s: function(){ return S('plain', phone(80, 70, 200, 'search', { q: 'cake near me', rows: [['Bea’s Bakery', 5, 'cake', 1, 'Website open 24/7']], hot: 0 }).replace('class="rowin"', 'class="rowin hot"') + ring(180, 192, 40), 'still'); },
+        after: function(){ return S('plain', phone(80, 70, 200, 'site', { name: 'BEA’S BAKERY', glyph: 'cake', btn: 'Order a cake' }), 'still'); }, c2: 'A website never sleeps. It’s open all night.' },
+      { t: 'drag', cue: 'Drag the address onto the website', s: function(){ return S('plain', '<g class="drop" data-x="190" data-y="157" data-r="60">' + win(40, 150, 280, 220, 'new', { glyph: 'cake', url: '', btn: 'Order' }) + '</g>' +
+          '<g class="drag" data-x="180" data-y="470"><rect x="100" y="452" width="160" height="38" rx="19" fill="' + K.paper + '"/>' + gl('tag', 112, 459, 1, K.ink) + T(140, 476, 'beasbakery.com', 13, K.ink) + ring(180, 471, 26) + '</g>', 'still'); },
+        after: function(){ return S('plain', win(40, 150, 280, 220, 'new', { glyph: 'cake', url: 'beasbakery.com', btn: 'Order' }) + '<g class="arrive">' + who(60, 520, { s: .55, flip: 1 }) + who(110, 524, { s: .5, tone: K.stone }) + who(300, 520, { s: .55, tone: K.mist, top: 'bun' }) + '</g>', 'still'); }, c2: 'The web address is how people find the door.' },
+      { t: 'tap', cue: 'Flip the power on', s: function(){ return S('plain', win(40, 120, 280, 220, 'dark') + lever(180, 420, 0, 1), 'still'); },
+        after: function(){ return S('plain', '<ellipse cx="180" cy="230" rx="190" ry="150" fill="url(#kGlow)" opacity=".18"/>' + win(40, 120, 280, 220, 'new', { glyph: 'cake', url: 'beasbakery.com', btn: 'Order' }) + lever(180, 420, 1, 0), 'still'); }, c2: 'Hosting keeps the website turned on.' },
+      { t: 'tapn', cue: 'Fix all 3 cracks', s: function(){ return S('plain', win(30, 150, 300, 260, 'broken', { glyph: 'cake', url: 'beasbakery.com', btn: 'Order' }), 'still'); },
+        after: function(){ return S('plain', win(30, 150, 300, 260, 'new', { glyph: 'cake', url: 'beasbakery.com', btn: 'Order' }) + gl('check', 300, 120, 1.6, K.paper, 2.4), 'still'); }, c2: 'Care fixes small problems before they grow.' },
+      { t: 'scene', heads: 1, c: 'Forget to renew the address, and the door disappears.', s: function(){ return S('plain', cal(40, 140, 1.1, { marks: [10], sig: 1 }) + '<g class="fadeout">' + win(190, 180, 150, 120, 'new', { glyph: 'cake', url: 'beasbakery.com' }) + '</g>', 'still'); } },
+      { t: 'pick', q: 'What keeps a website turned on?', s: function(){ return S('plain', win(40, 120, 280, 220, 'dark'), 'still'); }, o: [['plug', 'Hosting'], ['cake', 'A cake'], ['star', 'A review']], a: 0 },
+      { t: 'end' }
+    ] },
+  { id: 'e3', biz: 'Nina’s Nails', title: 'A fresh coat', hook: 'Why does Nina’s salon look closed when it isn’t?', svc: 'Website spiff up · Add-ons · Free preview',
+    poster: function(){ return S('plain', win(40, 130, 280, 230, 'old') + who(70, 560, { tone: K.bone, top: 'long', hair: '#3A3430', mood: 'meh', s: .9 })); },
+    take: [['eye', 'Fresh look = trust'], ['calok', 'Extras: book and ask'], ['gallery', 'Free peek first']],
+    beats: [
+      { t: 'scene', c: 'Nina’s website is old and dusty.', s: function(){ return EPS[2].poster(); } },
+      { t: 'scene', c: 'Joy can’t tell if the salon is even open.', s: function(){ return S('room', who(150, 474, { pose: 'phone', mood: 'meh', top: 'bun', hair: '#5D5650', s: 1.1 }) + think(250, 240, T(250, 254, '?', 40, K.stone, { d: 1, a: 'middle' }))); } },
+      { t: 'title' },
+      { t: 'slider', cue: 'Drag to spiff it up', a: function(){ return S('plain', win(40, 150, 280, 230, 'old'), 'still'); }, b: function(){ return S('plain', win(40, 150, 280, 230, 'new', { glyph: 'polish', url: 'ninasnails.com', btn: 'Book' }), 'still'); }, c2: 'A spiff up makes it look new again.' },
+      { t: 'tapn', cue: 'Add the 3 extras', s: function(){ return S('plain', win(30, 110, 300, 290, 'slots', { glyph: 'polish', url: 'ninasnails.com' }) +
+          [['gallery', 'Photos'], ['form', 'Questions'], ['cal', 'Booking']].map(function(g, i){ var x = 36 + i * 100; return '<g class="tgt offg" data-i="' + i + '"><rect x="' + x + '" y="440" width="88" height="70" rx="14" fill="' + (i === 2 ? K.sig : '#2B2623') + '" stroke="#5D5650"/>' + gl(g[0], x + 32, 450, 1, i === 2 ? K.ink : K.paper) + T(x + 44, 498, g[1], 11, i === 2 ? K.ink : K.paper, { a: 'middle' }) + ring(x + 44, 475, 30) + '</g>'; }).join(''), 'still'); },
+        after: function(){ return S('plain', win(30, 110, 300, 290, 'slots', { glyph: 'polish', url: 'ninasnails.com' }).replace(/class="ong"/g, 'class="ong got"') + cal(250, 430, .7, { marks: [5], sig: 1 }) + who(140, 560, { s: .8, top: 'bun', hair: '#5D5650' }), 'still'); }, c2: 'Extras let people book and ask by themselves.' },
+      { t: 'scene', heads: 1, c: 'Heads up: too many extras make it messy.', s: function(){ return S('plain', win(40, 120, 280, 260, 'busy', { glyph: 'polish', url: 'ninasnails.com' }) + who(180, 560, { s: .85, mood: 'wow', top: 'bun', hair: '#5D5650' }), 'still'); } },
+      { t: 'tap', cue: 'Pull the cloth off', s: function(){ return S('plain', easel(200, 480, 1, 1) + who(70, 520, { tone: K.bone, top: 'long', hair: '#3A3430', mood: 'meh', s: .9 }), 'still'); },
+        after: function(){ return S('plain', '<ellipse cx="200" cy="300" rx="150" ry="120" fill="url(#kGlow)" opacity=".2"/>' + easel(200, 480, 0) + who(70, 520, { tone: K.bone, top: 'long', hair: '#3A3430', mood: 'wow', s: .9 }), 'still'); }, c2: 'A free preview lets owners see it first.' },
+      { t: 'pick', q: 'What lets Joy pick a time by herself?', s: function(){ return S('room', who(150, 474, { pose: 'phone', mood: 'meh', top: 'bun', hair: '#5D5650', s: 1.1 })); }, o: [['calok', 'A booking button'], ['eye', 'A new logo'], ['star', 'A review']], a: 0 },
+      { t: 'end' }
+    ] },
+  { id: 'e4', biz: 'Sam’s Seafood', title: 'Eat with your eyes', hook: 'Same crab. Why does one photo sell more?', svc: 'Photography · Promo videos',
+    poster: function(){ return S('plain', photo(60, 170, 240, 190, false) + T(180, 430, 'SAM’S SEAFOOD', 22, K.mist, { d: 1, a: 'middle', ls: 2 })); },
+    take: [['camera', 'Real photos win'], ['play', 'Videos stop the scroll'], ['cal', 'Keep them fresh']],
+    beats: [
+      { t: 'scene', c: 'Sam’s crab is amazing. His photos are not.', s: function(){ return EPS[3].poster(); } },
+      { t: 'scene', c: 'People decide with their eyes first.', s: function(){ return S('day', who(180, 474, { pose: 'phone', mood: 'meh', s: 1.15, top: 'short', hair: '#5D5650' }) + think(262, 250, gl('x', 244, 232, 1.5, K.stone, 3))); } },
+      { t: 'title' },
+      { t: 'tap', cue: 'Tap the button to take the photo', s: function(){ return S('plain', '<ellipse cx="180" cy="420" rx="110" ry="26" fill="#F4EFE7"/>' + gl('crab', 140, 362, 3.4, K.sig, 1.6) +
+          '<g transform="translate(70 120)"><rect width="220" height="140" rx="22" fill="#2B2623" stroke="#5D5650" stroke-width="2"/><circle cx="110" cy="74" r="46" fill="#0E0C0B" stroke="#8E867C" stroke-width="6"/><circle cx="110" cy="74" r="22" fill="#3A3430"/><circle cx="98" cy="62" r="6" fill="#F4EFE7" opacity=".6"/><g class="hot"><rect x="160" y="-14" width="40" height="20" rx="6" fill="#F4EFE7"/></g>' + ring(180, -4, 22) + '</g>', 'still'); },
+        after: function(){ return S('plain', '<rect width="360" height="640" fill="#fff" class="flash"/>' + photo(50, 170, 260, 210, true), 'still'); }, c2: 'Real, bright photos make people hungry.' },
+      { t: 'slider', cue: 'Drag to compare', a: function(){ return S('plain', photo(50, 170, 260, 210, false), 'still'); }, b: function(){ return S('plain', photo(50, 170, 260, 210, true), 'still'); }, c2: 'Same crab. Better photo.' },
+      { t: 'tap', cue: 'Tap the video', s: function(){ return S('plain', phone(80, 70, 200, 'feed', { vid: 1, hot: 1 }), 'still'); },
+        after: function(){ return S('plain', phone(80, 70, 200, 'feed', { vid: 1, playing: 1 }) + '<g class="steam" stroke="#F4EFE7" stroke-width="3" fill="none" stroke-linecap="round" opacity=".6"><path d="M160 236q-8-12 0-24t0-24"/><path d="M200 236q-8-12 0-24t0-24"/></g>', 'still'); }, c2: 'Short videos stop people mid-scroll.' },
+      { t: 'scene', heads: 1, c: 'Heads up: photos get old when the menu changes.', s: function(){ return S('plain', '<g opacity=".55">' + photo(40, 170, 150, 120, true) + '</g>' + gl('x', 82, 196, 3, K.sig, 2.6) + cal(220, 190, .9, {}), 'still'); } },
+      { t: 'pick', q: 'Which makes you want to visit?', s: function(){ return S('plain', ''); }, o: [['ph0', 'Dark and blurry'], ['ph1', 'Bright and real'], ['x', 'No photo']], a: 1 },
+      { t: 'end' }
+    ] },
+  { id: 'e5', biz: 'Moe’s Coffee', title: 'Known in one second', hook: 'Why can’t people tell Moe’s cups are Moe’s?', svc: 'Branding',
+    poster: function(){ return S('plain', brandItem('sign', 90, 250, 'a', 0) + brandItem('cup', 260, 250, 'b', 1) + brandItem('shirt', 90, 440, 'c', 2) + brandItem('bag', 260, 440, 'd', 3)); },
+    take: [['eye', 'Match everywhere'], ['check', 'Known in 1 second'], ['x', 'Don’t change it often']],
+    beats: [
+      { t: 'scene', c: 'Moe’s sign, cups and shirts all look different.', s: function(){ return EPS[4].poster(); } },
+      { t: 'scene', c: 'People don’t know it’s the same place.', s: function(){ return S('day', store(250, 470, { name: 'MOE’S', w: 190, h: 220, glyph: 'cup' }) + who(90, 474, { s: 1.05, mood: 'meh', top: 'bun', hair: '#3A3430' }) + think(110, 210, T(110, 224, '?', 40, K.stone, { d: 1, a: 'middle' }))); } },
+      { t: 'title' },
+      { t: 'tapn', cue: 'Tap each one to match', s: function(){ return S('plain', brandItem('sign', 90, 250, 'a', 0, 1) + brandItem('cup', 260, 250, 'b', 1, 1) + brandItem('shirt', 90, 440, 'c', 2, 1) + brandItem('bag', 260, 440, 'd', 3, 1), 'still'); },
+        after: function(){ return S('plain', brandItem('sign', 90, 250, 'brand', 0) + brandItem('cup', 260, 250, 'brand', 1) + brandItem('shirt', 90, 440, 'brand', 2) + brandItem('bag', 260, 440, 'brand', 3), 'still'); }, c2: 'Now people know it’s Moe’s in one second.' },
+      { t: 'scene', heads: 1, c: 'Heads up: change the look too often and people get confused.', s: function(){ return S('plain', '<g class="cyc a">' + brandItem('cup', 180, 330, 'a', 0) + '</g><g class="cyc b">' + brandItem('cup', 180, 330, 'b', 0) + '</g><g class="cyc c">' + brandItem('cup', 180, 330, 'brand', 0) + '</g>', 'still'); } },
+      { t: 'pick', q: 'Which looks like one business?', s: function(){ return S('plain', ''); }, o: [['set1', 'This one'], ['set0', 'This one']], a: 0 },
+      { t: 'end' }
+    ] },
+  { id: 'e6', biz: 'Ray’s Auto', title: 'On the map', hook: 'Kim’s car just broke down. Who does she call?', svc: 'Google Business Profile · Reviews',
+    poster: function(){ return S('dusk', pool(170, 472, 140) + car(190, 470, 1) + who(54, 474, { pose: 'phone', mood: 'sad', top: 'long', hair: '#5D5650' })); },
+    take: [['pin', 'Be on the map'], ['clock', 'Keep hours right'], ['star', 'Real stars only']],
+    beats: [
+      { t: 'scene', c: 'Uh oh. Kim’s car breaks down.', s: function(){ return EPS[5].poster(); } },
+      { t: 'scene', c: 'She looks for help nearby, on the map.', s: function(){ return S('map', pinP(70, 200, 1.2, '#5D5650') + pinP(300, 150, 1.2, '#5D5650') + pinP(290, 520, 1.2, '#5D5650') + '<circle cx="120" cy="360" r="11" fill="#F4EFE7"/><circle class="ping" cx="120" cy="360" r="11" fill="none" stroke="#F4EFE7" stroke-width="2"/>'); } },
+      { t: 'title' },
+      { t: 'drag', cue: 'Drag Ray’s pin onto the map', s: function(){ return S('map', pinP(70, 200, 1.2, '#5D5650') + pinP(300, 150, 1.2, '#5D5650') + '<circle cx="120" cy="360" r="11" fill="#F4EFE7"/>' +
+          '<g class="drop" data-x="226" data-y="300" data-r="56"><circle cx="226" cy="300" r="30" fill="none" stroke="#F4EFE7" stroke-width="2" stroke-dasharray="6 6"/></g>' +
+          '<g class="drag" data-x="180" data-y="520"><circle cx="180" cy="505" r="40" fill="#000" opacity=".01"/>' + pinP(180, 530, 1.6, K.sig) + T(180, 560, 'RAY’S AUTO', 13, K.paper, { d: 1, a: 'middle', ls: 1 }) + ring(180, 482, 30) + '</g>', 'still'); },
+        after: function(){ return S('map', pinP(70, 200, 1.2, '#5D5650') + pinP(300, 150, 1.2, '#5D5650') + '<circle cx="120" cy="360" r="11" fill="#F4EFE7"/><path class="route" d="M120 360C150 340 190 330 226 300" stroke="#F4EFE7" stroke-width="3" stroke-dasharray="6 7" fill="none"/>' + pinP(226, 300, 1.6, K.sig, 'pindrop') +
+          '<g class="pop" style="animation-delay:.5s"><rect x="180" y="160" width="160" height="84" rx="14" fill="#F4EFE7"/>' + T(196, 186, 'Ray’s Auto', 14, K.ink) + starsRow(196, 196, 5, 12) + gl('clock', 196, 214, .75, K.stone) + T(216, 227, 'Open now', 10.5, K.stone) + gl('phone', 290, 210, .9, K.ink) + '</g>', 'still'); }, c2: 'The Google profile is Ray’s sign on the map.' },
+      { t: 'tap', cue: 'Fix the hours', s: function(){ return S('plain', '<rect x="50" y="150" width="260" height="230" rx="22" fill="#F4EFE7"/>' + T(74, 196, 'Ray’s Auto', 22, K.ink, { d: 1 }) + starsRow(74, 208, 5, 16) +
+          '<g class="hot"><rect x="68" y="248" width="224" height="52" rx="12" fill="#E2D9CC"/>' + gl('moon', 80, 262, 1, K.ink) + T(112, 280, 'Closed', 15, K.ink) + '</g>' + ring(180, 274, 40) + gl('phone', 74, 320, 1.1, K.stone) + T(110, 340, '(985) 555 0144', 13, K.stone, { w: 600 }), 'still'); },
+        after: function(){ return S('plain', '<rect x="50" y="150" width="260" height="230" rx="22" fill="#F4EFE7"/>' + T(74, 196, 'Ray’s Auto', 22, K.ink, { d: 1 }) + starsRow(74, 208, 5, 16) +
+          '<rect x="68" y="248" width="224" height="52" rx="12" fill="#0E0C0B"/>' + gl('sun', 80, 262, 1, K.paper) + T(112, 280, 'Open now', 15, K.paper) + gl('phone', 74, 320, 1.1, K.stone) + T(110, 340, '(985) 555 0144', 13, K.stone, { w: 600 }), 'still'); }, c2: 'Wrong hours send people away.' },
+      { t: 'tapn', cue: 'Collect 5 stars', s: function(){ var h = '<g>'; for (var i = 0; i < 5; i++) h += '<g class="ong" data-i="' + i + '">' + gl('star', 70 + i * 46, 120, 1.5, K.sig) + '</g><g class="offg" data-i="' + i + '">' + gl('star', 70 + i * 46, 120, 1.5, '#3A3430') + '</g>';
+          h += '</g>'; for (var j = 0; j < 5; j++) { var x = 44 + j * 68, y = 474 - (j % 2) * 14; h += who(x, y, { s: .62, mood: 'happy', tone: [K.fog, K.mist, K.stone, K.fog, K.mist][j], top: ['short', 'bun', 'cap', 'long', 'short'][j], hair: '#3A3430' }) + '<g class="tgt offg" data-i="' + j + '"><circle cx="' + x + '" cy="' + (y - 150) + '" r="24" fill="#000" opacity=".01"/>' + starPath(x, y - 150, 16, K.paper) + ring(x, y - 150, 22) + '</g>'; }
+          return S('day', h, 'still'); },
+        after: function(){ var h = ''; for (var i = 0; i < 5; i++) h += gl('star', 70 + i * 46, 120, 1.5, K.sig); for (var j = 0; j < 5; j++) h += who(44 + j * 68, 474 - (j % 2) * 14, { s: .62, mood: 'happy', tone: [K.fog, K.mist, K.stone, K.fog, K.mist][j], top: ['short', 'bun', 'cap', 'long', 'short'][j], hair: '#3A3430' }); return S('day', h, 'still'); }, c2: 'Happy customers leave gold stars.' },
+      { t: 'pick', q: 'A grumpy review. How should Ray answer?', s: function(){ return S('plain', bubble(60, 170, 240, 'Too slow!', { glyph: 'star', gc: K.ink, h: 56, fs: 18 })); }, o: [['smile', 'Kind and calm'], ['mad', 'Angry']], a: 0 },
+      { t: 'scene', heads: 1, c: 'Stars must be real. Nobody can buy them.', s: function(){ return S('plain', gl('star', 110, 190, 6, '#3A3430') + gl('coin', 210, 330, 2.6, K.mist, 1.6) + '<path d="M196 316l84 84" stroke="' + K.sig + '" stroke-width="7" stroke-linecap="round"/>', 'still'); } },
+      { t: 'end' }
+    ] },
+  { id: 'e7', biz: 'Lily’s Boutique', title: 'Stay on their minds', hook: 'Lily has new clothes. Why does nobody know?', svc: 'Social media care',
+    poster: function(){ return S('day', pool(180, 472, 150) + who(60, 476, { pose: 'phone', s: .9, mood: 'meh' }) + who(140, 478, { pose: 'phone', s: .95, tone: K.mist, top: 'bun', hair: '#3A3430' }) + who(220, 476, { pose: 'phone', s: .9, tone: K.stone, top: 'cap', hair: '#0E0C0B' }) + who(300, 478, { pose: 'phone', s: .92, top: 'long', hair: '#5D5650' })); },
+    take: [['people', 'Neighbors scroll daily'], ['cal', 'Post often'], ['sprout', 'It grows slowly']],
+    beats: [
+      { t: 'scene', c: 'Every day, neighbors scroll their phones.', s: function(){ return EPS[6].poster(); } },
+      { t: 'scene', c: 'Lily has new clothes. Nobody knows.', s: function(){ return S('day', store(200, 470, { name: 'LILY’S', w: 200, glyph: 'dress' }) + who(60, 476, { tone: K.bone, top: 'long', hair: '#3A3430', mood: 'sad' })); } },
+      { t: 'title' },
+      { t: 'tapn', cue: 'Post on 3 different days', s: function(){ return S('plain', phone(90, 40, 180, 'grid', { name: 'lilysboutique', n: 0 }) + ['Mon', 'Wed', 'Fri'].map(function(d, i){ var x = 52 + i * 92; return '<g class="tgt offg" data-i="' + i + '"><rect x="' + x + '" y="432" width="72" height="72" rx="16" fill="#2B2623" stroke="#5D5650"/>' + gl('cal', x + 24, 444, 1, K.paper) + T(x + 36, 492, d, 12, K.paper, { a: 'middle' }) + ring(x + 36, 468, 30) + '</g>'; }).join(''), 'still'); },
+        after: function(){ return S('plain', phone(90, 40, 180, 'grid', { name: 'lilysboutique', n: 9 }).replace(/class="ong"/g, 'class="ong got"') + '<g class="floatup">' + gl('heart', 60, 300, 1.2, K.sig) + gl('heart', 290, 260, 1, K.sig) + gl('heart', 300, 380, .9, K.paper) + '</g>', 'still'); }, c2: 'Posting often keeps Lily remembered.' },
+      { t: 'scene', c: 'Next time Mia shops, she thinks of Lily.', s: function(){ return S('day', who(140, 474, { s: 1.1, top: 'bun', hair: '#5D5650', mood: 'happy' }) + think(250, 230, gl('dress', 230, 208, 1.7, K.stone, 2))); } },
+      { t: 'scene', heads: 1, c: 'Heads up: it grows slowly, like a plant.', s: function(){ return S('plain', '<path d="M140 470h80l-10 44h-60z" fill="#5D5650"/><g class="grow">' + gl('sprout', 130, 330, 4.2, K.paper, 1.4) + '</g>', 'still'); } },
+      { t: 'pick', q: 'What helps people remember Lily?', s: function(){ return S('plain', ''); }, o: [['cal3', 'Posting often'], ['cal1', 'Once a year']], a: 0 },
+      { t: 'end' }
+    ] },
+  { id: 'e8', biz: 'Pete’s Plumbing', title: 'Hands full', hook: 'Pete’s hands are full. Who answers the phone?', svc: 'Helper robots (automations)',
+    poster: function(){ return S('room', who(150, 474, { tone: K.bone, top: 'cap', hair: '#5D5650', pose: 'busy', mood: 'meh', s: 1.05 }) + '<g transform="translate(232 400)"><rect x="0" y="0" width="110" height="70" fill="#5D5650"/><rect x="-6" y="-8" width="122" height="12" rx="3" fill="#8E867C"/></g>' + gl('wrench', 150, 330, 1.4, K.mist) + phone(258, 480, 34, 'ring', {}).replace('<g transform', '<g class="buzz"><g transform') + '</g>'); },
+    take: [['robot', 'Texts back for you'], ['bell', 'Reminds people'], ['star', 'Asks for stars']],
+    beats: [
+      { t: 'scene', c: 'Pete is fixing a sink. His phone rings.', s: function(){ return EPS[7].poster(); } },
+      { t: 'tap', cue: 'Quick, answer it!', s: function(){ return S('plain', phone(100, 90, 160, 'ring', { name: 'New customer' }) + '<rect x="184" y="321" width="56" height="56" fill="#000" opacity=".01" class="hot"/>' + ring(212, 349, 26), 'still'); },
+        after: function(){ return S('plain', phone(100, 90, 160, 'missed', {}), 'still'); }, c2: 'Too late. Pete’s hands were busy. Missed calls are missed jobs.' },
+      { t: 'title' },
+      { t: 'tap', cue: 'Wake up the helper', s: function(){ return S('room', robot(180, 474, 0) + '<rect x="130" y="290" width="100" height="190" fill="#000" opacity=".01" class="hot"/>' + ring(180, 360, 50)); },
+        after: function(){ return S('room', robot(90, 474, 1) + phone(140, 100, 190, 'chat', { name: 'Pete’s Plumbing', msgs: [['l', 'Hi! Do you fix leaks?'], ['r', 'Pete is on a job.|Can he call you|at 3pm?'], ['l', 'Yes please!']] }), 'still'); }, c2: 'A helper robot texts back when Pete can’t.' },
+      { t: 'scene', c: 'It reminds people, so nobody forgets.', s: function(){ return S('plain', cal(60, 180, 1.1, { marks: [6], sig: 1 }) + '<g class="buzz">' + gl('bell', 220, 190, 3.2, K.paper, 1.5) + '</g>', 'still'); } },
+      { t: 'scene', c: 'It asks happy customers for stars.', s: function(){ return S('plain', phone(80, 70, 200, 'chat', { name: 'Pete’s Plumbing', msgs: [['r', 'Thanks for choosing|Pete! How did we do?'], ['l', 'Great job! ★★★★★']] }), 'still'); } },
+      { t: 'scene', heads: 1, c: 'Heads up: too many texts bug people.', s: function(){ return S('room', who(180, 474, { mood: 'mad', top: 'long', hair: '#3A3430', s: 1.1 }) + [[40, 150], [210, 120], [60, 250], [230, 230], [150, 190]].map(function(p, i){ return bubble(p[0], p[1], 90, '', { glyph: 'chat', h: 40, d: i * .15, dark: i % 2 }); }).join('')); } },
+      { t: 'pick', q: 'What can a helper robot do?', s: function(){ return S('room', robot(180, 474, 1)); }, o: [['chat', 'Text back'], ['wrench', 'Fix the sink'], ['cake', 'Bake a cake']], a: 0 },
+      { t: 'end' }
+    ] },
+  { id: 'e9', biz: 'Dre’s Barbershop', title: 'The talk', hook: 'Dre says no. What do you say?', svc: 'Talking with owners',
+    poster: function(){ return S('day', store(214, 470, { name: 'DRE’S CUTS', w: 210, glyph: 'scissors', pole: 1 }) + who(70, 476, { tone: K.bone, top: 'bald', beard: 1, hair: '#3A3430', pose: 'cross', mood: 'meh', head: '#B9AE9F' })); },
+    take: [['heart', 'Be kind'], ['ear', 'Listen first'], ['chat', 'Keep it simple']],
+    beats: [
+      { t: 'scene', c: 'This is Dre. He’s busy, and proud of his shop.', s: function(){ return EPS[8].poster(); } },
+      { t: 'title' },
+      { t: 'pick', q: 'Dre says: “Word of mouth is enough.” You say…', s: function(){ return S('day', who(110, 476, { tone: K.bone, top: 'bald', beard: 1, hair: '#3A3430', pose: 'cross', mood: 'meh', head: '#B9AE9F' }) + bubble(150, 210, 190, 'Word of mouth', { fs: 15 })); }, o: [['star', 'Reviews are word of mouth, online'], ['mad', 'You’re wrong']], a: 0 },
+      { t: 'pick', q: 'Dre says: “I have a Facebook page.” You say…', s: function(){ return S('day', who(110, 476, { tone: K.bone, top: 'bald', beard: 1, hair: '#3A3430', pose: 'shrug', mood: 'meh', head: '#B9AE9F' }) + bubble(150, 210, 190, 'I have a page', { fs: 15 })); }, o: [['people', 'Not everyone is on it'], ['x', 'That’s bad']], a: 0 },
+      { t: 'pick', q: 'Dre says: “It costs too much.” You say…', s: function(){ return S('day', who(110, 476, { tone: K.bone, top: 'bald', beard: 1, hair: '#3A3430', pose: 'cross', mood: 'mad', head: '#B9AE9F' }) + bubble(150, 210, 190, 'Too much', { fs: 15 })); }, o: [['coin', 'One new customer can help pay for it'], ['door', 'Okay, bye']], a: 0 },
+      { t: 'scene', c: 'Listen first. Ask about his shop.', s: function(){ return S('day', who(240, 476, { tone: K.bone, top: 'bald', beard: 1, hair: '#3A3430', pose: 'wave', mood: 'happy', head: '#B9AE9F', flip: 1 }) + who(100, 476, { tone: K.stone, top: 'short', hair: '#0E0C0B', mood: 'happy' }) + bubble(170, 180, 150, '', { glyph: 'scissors', h: 52, tail: 90 })); } },
+      { t: 'end' }
+    ] }
+];
+/* picture answers that are mini scenes, not icons */
+function pickArt(k){
+  var w = function(inner){ return '<svg viewBox="0 0 120 90" aria-hidden="true">' + DEFS + inner + '</svg>'; };
+  if (k === 'ph0' || k === 'ph1') return w(photo(18, 12, 84, 66, k === 'ph1'));
+  if (k === 'set1') return w('<g transform="translate(-48 -20) scale(.55)">' + brandItem('cup', 120, 120, 'brand', 0) + brandItem('bag', 210, 120, 'brand', 1) + brandItem('shirt', 300, 120, 'brand', 2) + '</g>');
+  if (k === 'set0') return w('<g transform="translate(-48 -20) scale(.55)">' + brandItem('cup', 120, 120, 'a', 0) + brandItem('bag', 210, 120, 'c', 1) + brandItem('shirt', 300, 120, 'b', 2) + '</g>');
+  if (k === 'cal3') return w(cal(30, 14, .52, { marks: [1, 5, 9], sig: 1 }));
+  if (k === 'cal1') return w(cal(30, 14, .52, { marks: [10] }));
+  return '<svg viewBox="0 0 24 24" class="ic" aria-hidden="true">' + gl(k, 0, 0, 1, 'currentColor') + '</svg>';
+}
+var LPW = [['site', 'Website', 'A business’s home on the internet.'], ['tag', 'Web address', 'The name you type to find a website.'], ['plug', 'Hosting', 'Keeps a website turned on.'],
+  ['pin', 'Google profile', 'A business’s sign on the map.'], ['star', 'Review', 'Stars and a note from a customer.'], ['people', 'Social media', 'Apps where people share pictures.'],
+  ['chat', 'Post', 'One picture or video shared online.'], ['play', 'Reel', 'A short video people swipe through.'], ['eye', 'Preview', 'A first look before it’s finished.'],
+  ['robot', 'Automation', 'A computer helper that does a job by itself.'], ['heart', 'Brand', 'How a business looks and feels.'], ['search', 'Lead', 'A business that might want our help.'], ['check', 'Client', 'A business that works with us.']];
+GL.site = '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 9.5h18"/>';
+
+/* ---------- progress ---------- */
+function lpKey(){ return 'llw_lv_' + (ME && ME.id || 'me'); }
+function lpProg(){ try { return JSON.parse(localStorage.getItem(lpKey()) || '{}'); } catch (e) { return {}; } }
+function lpSave(p){ try { localStorage.setItem(lpKey(), JSON.stringify(p)); } catch (e) { } }
+function epDone(p, id){ return !!(p.done && p.done[id]); }
+function nextEp(p){ return EPS.filter(function(e){ return !epDone(p, e.id); })[0] || null; }
+
+/* ---------- home: the season ---------- */
+function thumb(e, cls){ return '<div class="lvthumb ' + (cls || '') + '">' + e.poster().replace('class="lv-svg"', 'class="lv-svg still"') + '</div>'; }
 VIEWS.learn = function(){
-  if (LP.page === 'svc') return lpEntry(lpSvc(LP.id));
-  if (LP.page === 'type') return lpType(LPT.filter(function(t){ return t.id === LP.id; })[0]);
-  if (LP.page === 'list') return lpList(LP.id);
-  if (LP.page === 'play') return lpPlay();
-  return lpHome();
-};
-function lpHome(){
-  var pr = lpProg(), done = LPC.filter(function(c){ return pr[c.id] && pr[c.id].done; }).length;
-  var h = '<div class="lphero">' + art('book', 'big') + '<div><div class="eyebrow">Local Lift Web</div><h1 class="display uh1" style="margin:2px 0 4px">Liftopedia</h1><p>Everything we do, explained with pictures.</p></div></div>';
-  h += '<form class="usearch" id="lpSearch" role="search">' + ic('search', 2) + '<input class="txt" id="lpq" type="search" placeholder="Look something up" value="' + esc(LP.q) + '" aria-label="Search Liftopedia" autocomplete="off"></form><div id="lpres"></div>';
-  h += '<div class="lpgrid">' + [['list', 'services', 'site', 'Services', LPS.length + ' things we do'], ['list', 'courses', 'trophy', 'Courses', done + ' of ' + LPC.length + ' done'], ['list', 'words', 'chat', 'Words to know', LPW.length + ' words'], ['list', 'types', 'people', 'Who we help', LPT.length + ' kinds of businesses']].map(function(c, i){
-    return '<button type="button" class="lptile" style="--i:' + i + '" data-act="lpto" data-p="' + c[0] + '" data-id="' + c[1] + '">' + art(c[2]) + '<b>' + c[3] + '</b><small>' + c[4] + '</small></button>'; }).join('') + '</div>';
-  h += '<div class="ucard lpstory">' + art('shop') + '<div><b>Who we are</b><small>Local Lift Web helps local businesses on the Northshore and in Florida get found, look great, and get more customers.</small></div></div>';
-  var next = LPC.filter(function(c){ return !(pr[c.id] && pr[c.id].done); })[0];
-  if (next) h += '<div class="lab" style="margin:16px 4px 8px">Up next</div>' + lpCourseCard(next, pr);
+  var p = lpProg(), n = EPS.filter(function(e){ return epDone(p, e.id); }).length, nx = nextEp(p) || EPS[0], idx = EPS.indexOf(nx);
+  var h = '<div class="lvhead"><div class="eyebrow">Liftopedia</div><h1 class="display uh1">Learn the job</h1><p>' + EPS.length + ' short episodes. Watch, tap, drag.</p></div>';
+  h += '<button type="button" class="lvhero" data-act="lvplay" data-id="' + nx.id + '">' + thumb(nx, 'big') + '<span class="sh"></span><span class="tx"><small>Episode ' + pad2(idx + 1) + ' · ' + esc(nx.biz) + '</small><b>' + esc(nx.title) + '</b><em>' + esc(nx.hook) + '</em>' +
+    '<span class="btn flame lvplaybtn">' + ic('play', 2.2) + (p.at && p.at[nx.id] ? 'Keep watching' : n === EPS.length ? 'Watch again' : 'Play') + '</span></span></button>';
+  h += '<div class="lvprog"><span>' + n + ' of ' + EPS.length + ' watched</span><i><b style="width:' + Math.round(n / EPS.length * 100) + '%"></b></i></div>';
+  if (n >= 2) { var last = p.rewound || 0, due = Date.now() - last > 2 * 864e5;
+    h += '<button type="button" class="lvrew' + (due ? ' due' : '') + '" data-act="lvrewind">' + ic('refresh', 2) + '<span><b>Rewind</b><small>5 quick picture questions from what you watched' + (due ? ' · ready' : '') + '</small></span>' + ic('chev', 2) + '</button>'; }
+  h += '<div class="lab lvlab">The season</div><ol class="lvpath">' + EPS.map(function(e, i){ var d = epDone(p, e.id), now = e === nx;
+    return '<li class="' + (d ? 'done' : '') + (now ? ' now' : '') + '"><button type="button" data-act="lvplay" data-id="' + e.id + '"><span class="no">' + pad2(i + 1) + '</span>' + thumb(e) +
+      '<span class="t"><b>' + esc(e.title) + '</b><small>' + esc(e.biz) + '</small><em>' + esc(e.svc) + '</em></span>' + (d ? '<span class="ok">' + ic('check', 2.6) + '</span>' : '') + '</button></li>'; }).join('') + '</ol>';
+  h += '<div class="lab lvlab">Field guide <span>tap to flip</span></div><div class="lvflip">' + LPW.map(function(w, i){
+    return '<button type="button" class="fc" data-act="lvflip" style="--i:' + i + '"><span class="f"><svg viewBox="0 0 24 24" aria-hidden="true">' + gl(w[0], 0, 0, 1, 'currentColor', 1.5) + '</svg><b>' + esc(w[1]) + '</b></span><span class="bk">' + esc(w[2]) + '</span></button>'; }).join('') + '</div>';
   return h;
-}
-AFTER.learn = function(){
-  var q = $('lpq'); if (!q) return; var t;
-  q.addEventListener('input', function(){ clearTimeout(t); var v = this.value; t = setTimeout(function(){ LP.q = v; lpSearch(); }, 150); });
-  $('lpSearch').addEventListener('submit', function(e){ e.preventDefault(); q.blur(); });
-  if (LP.q) lpSearch();
 };
-function lpSearch(){
-  var box = $('lpres'); if (!box) return; var q = LP.q.trim().toLowerCase(); if (!q) { box.innerHTML = ''; return; }
-  var hit = function(s){ return s.toLowerCase().indexOf(q) >= 0; }, out = [];
-  LPS.forEach(function(s){ if (hit(s.name + ' ' + s.one + ' ' + s.like)) out.push(lpRow('svc', s.id, s.art, s.name, s.one)); });
-  LPW.forEach(function(w){ if (hit(w[1] + ' ' + w[3])) out.push(lpRow('svc', w[0], w[2], w[1], w[3])); });
-  LPT.forEach(function(t){ if (hit(t.name)) out.push(lpRow('type', t.id, t.art, t.name, '')); });
-  box.innerHTML = '<div class="mlist" style="margin-bottom:14px">' + (out.slice(0, 8).join('') || '<div class="mrow sw"><span class="t"><small>Nothing found. Try “photos” or “reviews”.</small></span></div>') + '</div>';
+function pad2(n){ return (n < 10 ? '0' : '') + n; }
+IC.play = '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>';
+IC.learn = '<path d="M4 6.5C7 5 10 5 12 7c2-2 5-2 8-.5v12c-3-1.5-6-1.5-8 .5-2-2-5-2-8-.5z"/><path d="M12 7v12"/>';
+IC.x = IC.x || '<path d="M6 6l12 12M18 6L6 18"/>';
+IC.voice = '<path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>';
+IC.mute = '<path d="M4 10v4h4l5 4V6L8 10z"/><path d="m17 10 4 4m0-4-4 4"/>';
+ACT.lvflip = function(a){ a.classList.toggle('on'); };
+ACT.lvplay = function(a){ lvOpen(a.getAttribute('data-id')); };
+ACT.lvrewind = function(){ lvOpen('rewind'); };
+
+/* ---------- the player ---------- */
+var LV = null;
+function lvRewind(){
+  var p = lpProg(), pool = [];
+  EPS.forEach(function(e){ if (epDone(p, e.id)) e.beats.forEach(function(b){ if (b.t === 'pick') pool.push(b); }); });
+  var seed = Math.floor(Date.now() / 864e5); pool.sort(function(a, b){ return ((pool.indexOf(a) * 7 + seed) % 11) - ((pool.indexOf(b) * 7 + seed) % 11); });
+  return { id: 'rewind', biz: 'Quick recall', title: 'Rewind', hook: '', take: [['refresh2', '']], poster: function(){ return S('plain', gl('cal', 120, 220, 5, '#3A3430', 1.4)); }, beats: [{ t: 'title' }].concat(pool.slice(0, 5)).concat([{ t: 'end' }]) };
 }
-function lpList(id){
-  var pr = lpProg(), h = lpBack('Liftopedia');
-  if (id === 'services') return h + '<h1 class="display uh1">Services</h1><p class="lplead">Everything Local Lift Web does. Tap one to learn why it matters.</p><div class="lpcards">' + LPS.map(function(s, i){
-    return '<button type="button" class="lpcard" style="--i:' + Math.min(i, 8) + '" data-act="lpto" data-p="svc" data-id="' + s.id + '">' + art(s.art) + '<b>' + esc(s.name) + '</b><small>' + esc(s.one) + '</small></button>'; }).join('') + '</div>';
-  if (id === 'courses') return h + '<h1 class="display uh1">Courses</h1><p class="lplead">Short picture lessons with a tiny quiz at the end.</p>' + LPC.map(function(c){ return lpCourseCard(c, pr); }).join('');
-  if (id === 'words') return h + '<h1 class="display uh1">Words to know</h1><div class="lpwords">' + LPW.map(function(w, i){
-    return '<button type="button" class="lpword" style="--i:' + Math.min(i, 8) + '" data-act="lpto" data-p="svc" data-id="' + w[0] + '">' + art(w[2]) + '<span><b>' + esc(w[1]) + '</b><small>' + esc(w[3]) + '</small><em>' + esc(w[4]) + '</em></span></button>'; }).join('') + '</div>';
-  return h + '<h1 class="display uh1">Who we help</h1><p class="lplead">Different businesses have different worries.</p><div class="lpcards">' + LPT.map(function(t, i){
-    return '<button type="button" class="lpcard" style="--i:' + i + '" data-act="lpto" data-p="type" data-id="' + t.id + '">' + art(t.art) + '<b>' + esc(t.name) + '</b></button>'; }).join('') + '</div>';
+function lvOpen(id){
+  var ep = id === 'rewind' ? lvRewind() : EPS.filter(function(e){ return e.id === id; })[0]; if (!ep) return;
+  var p = lpProg(), start = (id !== 'rewind' && p.at && p.at[id]) || 0;
+  LV = { ep: ep, i: -1, ready: false, got: 0, asked: 0, voice: localStorage.getItem('llw_lv_voice') === '1' };
+  var el = document.createElement('div'); el.id = 'lv'; el.className = 'lv'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', ep.title);
+  el.innerHTML = '<div class="lv-frame"><div class="lv-stage" id="lvStage"></div><div class="lv-bars" aria-hidden="true"><i></i><i></i></div>' +
+    '<div class="lv-top"><div class="lv-seg">' + ep.beats.map(function(){ return '<i></i>'; }).join('') + '</div><button type="button" class="lv-ib" id="lvVoice" aria-label="Read aloud">' + ic(LV.voice ? 'voice' : 'mute', 2) + '</button><button type="button" class="lv-ib" id="lvClose" aria-label="Close">' + ic('x', 2.4) + '</button></div>' +
+    '<div class="lv-cap" id="lvCap" aria-live="polite"></div><div class="lv-ui" id="lvUI"></div><div class="lv-next" id="lvNext" aria-hidden="true">' + ic('chev', 2.4) + '</div></div>';
+  document.body.appendChild(el); document.documentElement.classList.add('lv-on');
+  requestAnimationFrame(function(){ el.classList.add('in'); });
+  $('lvClose').onclick = lvClose;
+  $('lvVoice').onclick = function(){ LV.voice = !LV.voice; localStorage.setItem('llw_lv_voice', LV.voice ? '1' : '0'); this.innerHTML = ic(LV.voice ? 'voice' : 'mute', 2); if (!LV.voice && window.speechSynthesis) speechSynthesis.cancel(); else lvSay(LV.said || ''); };
+  $('lvStage').addEventListener('click', lvStageTap);
+  $('lvStage').addEventListener('pointerdown', lvDown);
+  document.addEventListener('keydown', lvKey);
+  lvGo(Math.min(start, ep.beats.length - 1));
 }
-function lpCourseCard(c, pr){ var p = pr[c.id] || {}, pct = p.done ? 100 : Math.round((p.step || 0) / (c.cards.length + c.quiz.length) * 100);
-  return '<button type="button" class="lpcourse" data-act="lpstart" data-id="' + c.id + '">' + art(c.art) + '<span class="t"><b>' + esc(c.name) + '</b><small>' + c.cards.length + ' pictures · ' + c.quiz.length + ' questions · ' + c.mins + ' min</small><span class="bar"><i style="width:' + pct + '%"></i></span></span>' +
-    (p.done ? '<span class="lpdone">' + ic('check', 2.6) + '</span>' : '<span class="lpgo">' + (p.step ? 'Keep going' : 'Start') + '</span>') + '</button>'; }
-function lpEntry(s){
-  if (!s) { LP.page = 'home'; return lpHome(); }
-  var h = lpBack('Back') + '<div class="lpent">' + art(s.art, 'big') + '</div><h1 class="display uh1" style="margin-bottom:6px">' + esc(s.name) + '</h1><p class="lpone">' + esc(s.one) + '</p>';
-  h += '<div class="lplike">' + ic('bulb', 2) + '<span>' + esc(s.like) + '</span></div>';
-  h += '<div class="lpfacts"><div><small>Helps with</small><b>' + esc(s.helps) + '</b></div><div><small>Great for</small><b>' + esc(s.best) + '</b></div></div>';
-  h += '<div class="lab lpsec">Why people need it</div><div class="lpneed">' + s.need.map(function(n, i){ return '<div class="lpn" style="--i:' + i + '">' + art(n[0]) + '<p>' + esc(n[1]) + '</p></div>'; }).join('') + '</div>';
-  h += '<div class="ucard lpwhy">' + art('grow') + '<div><small>What it’s for</small><b>' + esc(s.why) + '</b></div></div>';
-  h += '<div class="lab lpsec">Problems it fixes</div><div class="lplist good">' + s.fix.map(function(f){ return '<div>' + ic('check', 2.6) + '<span>' + esc(f) + '</span></div>'; }).join('') + '</div>';
-  h += '<div class="lab lpsec">Things that can go wrong</div><div class="lplist bad">' + s.oops.map(function(f){ return '<div><i>!</i><span>' + esc(f) + '</span></div>'; }).join('') + '</div>';
-  h += '<div class="lab lpsec">Goes great with</div><div class="lplinks">' + s.links.map(function(id){ var x = lpSvc(id); return x ? '<button type="button" class="chip" data-act="lpto" data-p="svc" data-id="' + id + '">' + esc(x.name) + '</button>' : ''; }).join('') + '</div>';
-  var c = LPC.filter(function(c){ return c.cards.some(function(k){ return k[0] === s.art; }); })[0];
-  if (c) h += '<div class="lab lpsec">Learn more</div>' + lpCourseCard(c, lpProg());
-  return h;
+function lvClose(){
+  if (!LV) return; var el = $('lv'); if (window.speechSynthesis) speechSynthesis.cancel();
+  document.removeEventListener('keydown', lvKey); document.documentElement.classList.remove('lv-on');
+  if (el) { el.classList.remove('in'); setTimeout(function(){ el.remove(); }, 320); }
+  LV = null; if (typeof view !== 'undefined' && view === 'learn') rerender();
 }
-function lpType(t){
-  if (!t) { LP.page = 'home'; return lpHome(); }
-  return lpBack('Back') + '<div class="lpent">' + art(t.art, 'big') + '</div><h1 class="display uh1">' + esc(t.name) + '</h1>' +
-    '<div class="lab lpsec">What they worry about</div><div class="lplist bad">' + t.worry.map(function(w){ return '<div><i>?</i><span>' + esc(w) + '</span></div>'; }).join('') + '</div>' +
-    '<div class="lab lpsec">What helps them most</div><div class="lpcards">' + t.best.map(function(id, i){ var s = lpSvc(id);
-      return '<button type="button" class="lpcard" style="--i:' + i + '" data-act="lpto" data-p="svc" data-id="' + id + '">' + art(s.art) + '<b>' + esc(s.name) + '</b><small>' + esc(s.helps) + '</small></button>'; }).join('') + '</div>';
+function lvKey(e){ if (!LV) return; if (e.key === 'Escape') lvClose(); else if ((e.key === 'ArrowRight' || e.key === ' ') && LV.ready) { e.preventDefault(); lvGo(LV.i + 1); } else if (e.key === 'ArrowLeft' && LV.i > 0) lvGo(LV.i - 1); }
+function lvSay(t){ LV.said = t; if (!LV.voice || !window.speechSynthesis || !t) return; try { speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(t.replace(/[★]/g, '')); u.rate = .96; u.pitch = 1; speechSynthesis.speak(u); } catch (e) { } }
+function lvCap(t, cue){
+  var c = $('lvCap'); if (!c) return;
+  c.className = 'lv-cap' + (cue ? ' cue' : '');
+  c.innerHTML = (cue ? '<span class="hand">' + IC_HAND + '</span>' : '') + '<span class="w">' + esc(t || '').split(' ').map(function(w, i){ return '<span style="--i:' + i + '">' + w + '</span>'; }).join(' ') + '</span>';
+  lvSay(t);
 }
-/* course player: pictures first, then a tiny quiz */
-ACT.lpstart = function(a){ var id = a.getAttribute('data-id'), p = lpProg()[id] || {}, again = LP.page === 'play'; LP.cid = id; LP.step = p.done || again ? 0 : (p.step || 0); LP.got = p.done || again ? 0 : (p.got || 0); LP.pick = null; if (again) { rerender(); window.scrollTo(0, 0); } else lpTo('play', id); };
-function lpPlay(){
-  var c = LPC.filter(function(x){ return x.id === LP.cid; })[0]; if (!c) { LP.page = 'home'; return lpHome(); }
-  var n = c.cards.length, total = n + c.quiz.length, s = LP.step;
-  var h = '<div class="lptop">' + '<button class="ibtn" type="button" data-act="lpback" aria-label="Close course">' + ic('x', 2.4) + '</button><div class="lpdots">' + Array.apply(null, Array(total)).map(function(_, i){ return '<i class="' + (i < s ? 'on' : i === s ? 'now' : '') + '"></i>'; }).join('') + '</div></div>';
-  if (s >= total) {
-    return h + '<div class="lpfin">' + art('trophy', 'big') + '<h1 class="display uh1">You did it!</h1><p>' + esc(c.name) + '</p><div class="lpscore"><b>' + LP.got + ' of ' + c.quiz.length + '</b><small>questions right</small></div>' + lpConfetti() +
-      '<button class="btn flame block" type="button" data-act="lpback">Back to courses</button>' + (LP.got < c.quiz.length ? '<button class="btn ghost block" type="button" data-act="lpstart" data-id="' + c.id + '" style="margin-top:8px">Try again</button>' : '') + '</div>';
-  }
-  if (s < n) { var k = c.cards[s];
-    return h + '<div class="lpslide" key="' + s + '">' + art(k[0], 'big') + '<p>' + esc(k[1]) + '</p></div>' +
-      '<div class="lpnav">' + (s ? '<button class="btn ghost" type="button" data-act="lpstep" data-d="-1">Back</button>' : '<span></span>') + '<button class="btn flame" type="button" data-act="lpstep" data-d="1">' + (s === n - 1 ? 'Quiz time' : 'Next') + '</button></div>';
-  }
-  var q = c.quiz[s - n], order = lpOrder(q[1].length, s);
-  return h + '<div class="lpquiz">' + art('chat', 'mid') + '<h2>' + esc(q[0]) + '</h2><div class="lpopts">' + order.map(function(i){
-    var cls = LP.pick == null ? '' : i === q[2] ? ' right' : i === LP.pick ? ' wrong' : ' dim';
-    return '<button type="button" class="lpopt' + cls + '" data-act="lppick" data-i="' + i + '"' + (LP.pick != null ? ' disabled' : '') + '>' + esc(q[1][i]) + '</button>'; }).join('') + '</div>' +
-    (LP.pick != null ? '<div class="lpfeed ' + (LP.pick === q[2] ? 'yes' : 'no') + '">' + (LP.pick === q[2] ? 'Yes! Nice job.' : 'Good try! The answer is: ' + esc(q[1][q[2]])) + '</div><button class="btn flame block" type="button" data-act="lpstep" data-d="1">' + (s === total - 1 ? 'Finish' : 'Next question') + '</button>' : '') + '</div>';
+var IC_HAND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-.5V4.5a1.5 1.5 0 0 1 3 0V10m0-1a1.5 1.5 0 0 1 3 0v4.5a6.5 6.5 0 0 1-6.5 6.5h-.6a6 6 0 0 1-4.6-2.2L4 14.5a1.6 1.6 0 0 1 2.4-2L9 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function lvLayer(html, mode){
+  var st = $('lvStage'), old = st.querySelectorAll('.lv-layer'), l = document.createElement('div');
+  l.className = 'lv-layer ' + (mode || 'cut'); l.innerHTML = html; st.appendChild(l);
+  requestAnimationFrame(function(){ requestAnimationFrame(function(){ l.classList.add('on'); }); });
+  old.forEach(function(o){ o.classList.add('off'); setTimeout(function(){ o.remove(); }, 600); });
+  return l;
 }
-function lpOrder(len, seed){ var a = []; for (var i = 0; i < len; i++) a.push(i); var r = (seed * 7 + 3) % len; return a.slice(r).concat(a.slice(0, r)); }
-ACT.lpstep = function(a){ var c = LPC.filter(function(x){ return x.id === LP.cid; })[0], d = Number(a.getAttribute('data-d')), total = c.cards.length + c.quiz.length;
-  LP.step = Math.max(0, Math.min(total, LP.step + d)); LP.pick = null;
-  var pr = lpProg(); pr[c.id] = pr[c.id] || {}; if (LP.step >= total) { pr[c.id].done = true; pr[c.id].best = Math.max(pr[c.id].best || 0, LP.got); pr[c.id].step = 0; } else if (!pr[c.id].done) { pr[c.id].step = LP.step; pr[c.id].got = LP.got; }
-  lpSave(pr); rerender(); };
-ACT.lppick = function(a){ if (LP.pick != null) return; var c = LPC.filter(function(x){ return x.id === LP.cid; })[0], q = c.quiz[LP.step - c.cards.length], i = Number(a.getAttribute('data-i'));
-  LP.pick = i; if (i === q[2]) LP.got++; rerender(); };
-function lpConfetti(){ var h = '<div class="lpconf" aria-hidden="true">'; for (var i = 0; i < 18; i++) h += '<i style="--x:' + ((i * 37) % 100) + '%;--d:' + (i % 6) * 0.12 + 's;--c:' + (i % 3 ? '#FF6600' : i % 2 ? '#FFFFFF' : '#FF8A3D') + '"></i>'; return h + '</div>'; }
+function lvSeg(){ var s = document.querySelectorAll('#lv .lv-seg i'); s.forEach(function(x, k){ x.className = k < LV.i ? 'on' : k === LV.i ? 'now' : ''; }); }
+function lvReady(on){ LV.ready = on; var n = $('lvNext'); if (n) n.classList.toggle('show', !!on); }
+function lvGo(i){
+  if (!LV) return; var ep = LV.ep, b = ep.beats[i]; if (!b) return;
+  var back = i < LV.i; LV.i = i; LV.b = b; LV.done = false; lvReady(false); lvSeg();
+  var fr = document.querySelector('#lv .lv-frame'); fr.classList.toggle('lb', b.t === 'title' || b.t === 'end'); fr.classList.toggle('heads', !!b.heads);
+  $('lvUI').innerHTML = ''; $('lvUI').className = 'lv-ui';
+  if (ep.id !== 'rewind' && b.t !== 'end') { var p = lpProg(); p.at = p.at || {}; p.at[ep.id] = i; lpSave(p); }
+  if (b.t === 'title') return lvTitle(ep);
+  if (b.t === 'end') return lvEnd(ep);
+  if (b.t === 'scene') { lvLayer(b.s(), back ? 'back' : 'cut'); lvCap((b.heads ? '' : '') + b.c); setTimeout(function(){ if (LV && LV.b === b) lvReady(true); }, 450); return; }
+  if (b.t === 'pick') return lvPick(b);
+  if (b.t === 'slider') return lvSlider(b);
+  var l = lvLayer(b.s(), 'cut'); lvCap(b.cue, true);
+  if (b.t === 'tapn') LV.left = l.querySelectorAll('.tgt').length;
+  if (b.t === 'drag') lvArm(l);
+}
+function lvWin(b){
+  if (!LV || LV.done) return; LV.done = true; if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) { }
+  setTimeout(function(){ if (!LV || LV.b !== b) return; if (b.after) lvLayer(b.after(), 'dis'); lvCap(b.c2); setTimeout(function(){ if (LV && LV.b === b) lvReady(true); }, 500); }, b.t === 'tapn' ? 450 : 160);
+}
+function lvStageTap(e){
+  if (!LV) return; var b = LV.b, t = e.target;
+  if (b.t === 'end' || t.closest('[data-next]')) return;
+  if (LV.dragged) { LV.dragged = false; return; }
+  if (!LV.done && b.t === 'tap' && t.closest('.hot')) return lvWin(b);
+  if (!LV.done && b.t === 'tapn') { var g = t.closest('.tgt'); if (g && !g.classList.contains('got')) { var k = g.getAttribute('data-i'), l = g.closest('.lv-layer');
+      l.querySelectorAll('[data-i="' + k + '"]').forEach(function(x){ x.classList.add('got'); }); if (navigator.vibrate) try { navigator.vibrate(6); } catch (er) { }
+      if (--LV.left <= 0) lvWin(b); } return; }
+  if (t.closest('.lv-ui button') || (t.closest('.lv-slide') && !LV.ready)) return;
+  var r = e.currentTarget.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+  if (x < .28 && LV.i > 0) return lvGo(LV.i - 1);
+  if (LV.ready) lvGo(LV.i + 1);
+  else if (!LV.done && (b.t === 'tap' || b.t === 'tapn' || b.t === 'drag')) { var c = $('lvCap'); c.classList.remove('nudge'); void c.offsetWidth; c.classList.add('nudge'); }
+}
+/* drag: move a piece onto its spot */
+function lvPt(el, x, y){ var p = LV.drag.svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(el.parentNode.getScreenCTM().inverse()); }
+function lvArm(l){ LV.drag = { g: l.querySelector('.drag'), d: l.querySelector('.drop'), svg: l.querySelector('svg') }; }
+function lvDown(e){
+  if (!LV || LV.done || !LV.drag || LV.b.t !== 'drag') return; var D = LV.drag, g = e.target.closest('.drag'); if (!g || g !== D.g) return;
+  e.preventDefault(); var p0 = lvPt(g, e.clientX, e.clientY), moved = 0;
+  g.classList.add('held'); try { e.target.setPointerCapture(e.pointerId); } catch (er) { }
+  var mv = function(ev){ var p = lvPt(g, ev.clientX, ev.clientY), dx = p.x - p0.x, dy = p.y - p0.y; moved = Math.max(moved, Math.abs(dx) + Math.abs(dy)); g.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; LV.dd = [dx, dy]; };
+  var up = function(){ document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); g.classList.remove('held'); if (moved > 6) LV.dragged = true;
+    var dd = LV.dd || [0, 0], gr = g.getBoundingClientRect(), dr = D.d.getBoundingClientRect(), gx = gr.left + gr.width / 2, gy = gr.top + gr.height / 2, dx2 = dr.left + dr.width / 2, dy2 = dr.top + dr.height / 2;
+    if (Math.hypot(gx - dx2, gy - dy2) < Math.max(dr.width, dr.height) / 2 + 40) { var a = lvPt(g, gx, gy), z = lvPt(g, dx2, dy2); g.style.transition = 'transform .3s cubic-bezier(.22,1,.36,1)'; g.style.transform = 'translate(' + (dd[0] + z.x - a.x) + 'px,' + (dd[1] + z.y - a.y) + 'px)'; lvWin(LV.b); }
+    else { g.style.transition = 'transform .35s cubic-bezier(.22,1,.36,1)'; g.style.transform = ''; setTimeout(function(){ g.style.transition = ''; }, 360); } LV.dd = null; };
+  document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+}
+/* before and after */
+function lvSlider(b){
+  var l = lvLayer('<div class="lv-slide" style="--p:10%"><div class="sa">' + b.a() + '</div><div class="sb">' + b.b() + '</div><div class="hd"><i></i><span>' + ic('chev', 2.4) + '</span></div></div>', 'cut');
+  lvCap(b.cue, true);
+  var sl = l.querySelector('.lv-slide'), go = false, set = function(e){ var r = sl.getBoundingClientRect(), p = Math.max(4, Math.min(96, (e.clientX - r.left) / r.width * 100)); sl.style.setProperty('--p', p + '%'); if (p > 80 && !LV.done) lvWin(b); };
+  sl.addEventListener('pointerdown', function(e){ go = true; set(e); try { sl.setPointerCapture(e.pointerId); } catch (er) { } });
+  sl.addEventListener('pointermove', function(e){ if (go) set(e); });
+  sl.addEventListener('pointerup', function(){ go = false; });
+}
+/* picture quiz */
+function lvPick(b){
+  lvLayer(b.s(), 'dis'); LV.asked++;
+  var ui = $('lvUI'); ui.className = 'lv-ui pick n' + b.o.length;
+  ui.innerHTML = '<h3>' + esc(b.q) + '</h3><div class="opts">' + b.o.map(function(o, i){ return '<button type="button" class="opt" data-i="' + i + '" style="--i:' + i + '"><span class="art">' + pickArt(o[0]) + '</span><span class="lb">' + esc(o[1]) + '</span></button>'; }).join('') + '</div><div class="fb" id="lvFb"></div>';
+  $('lvCap').innerHTML = ''; lvSay(b.q);
+  ui.querySelectorAll('.opt').forEach(function(btn){ btn.onclick = function(){
+    if (LV.done) return; LV.done = true; var k = +btn.getAttribute('data-i'), ok = k === b.a; if (ok) LV.got++;
+    ui.querySelectorAll('.opt').forEach(function(x, j){ x.classList.add(j === b.a ? 'right' : j === k ? 'wrong' : 'dim'); x.disabled = true; });
+    $('lvFb').innerHTML = (ok ? '<b>Yes!</b>' : '<b>Not quite.</b> It’s: ' + esc(b.o[b.a][1])) + '<button type="button" class="btn lvgo">Next ' + ic('chev', 2.4) + '</button>';
+    $('lvFb').className = 'fb show ' + (ok ? 'ok' : 'no'); lvSay(ok ? 'Yes!' : 'Not quite. It is ' + b.o[b.a][1]);
+    ui.querySelector('.lvgo').onclick = function(){ lvGo(LV.i + 1); }; lvReady(true);
+    if (navigator.vibrate) try { navigator.vibrate(ok ? 12 : [8, 40, 8]); } catch (e) { }
+  }; });
+}
+/* title card: dip to black, letterbox, the episode name rises */
+function lvTitle(ep){
+  var n = EPS.indexOf(ep), words = ep.title.split(' '), half = Math.ceil(words.length / 2);
+  var lines = words.length > 2 ? [words.slice(0, half).join(' '), words.slice(half).join(' ')] : [ep.title];
+  lvLayer('<div class="lv-title"><div class="bgp">' + ep.poster() + '</div><div class="tt"><small>' + (n > -1 ? 'Episode ' + pad2(n + 1) : 'Quick recall') + '</small><em>' + esc(ep.biz) + '</em><h2>' + lines.map(function(t, i){ return '<span><span style="--i:' + i + '">' + esc(t) + '</span></span>'; }).join('') + '</h2></div></div>', 'dip');
+  $('lvCap').innerHTML = ''; lvSay(ep.title);
+  setTimeout(function(){ if (LV && LV.b && LV.b.t === 'title') lvReady(true); }, 900);
+}
+/* end card: recap pictures, score, and an open loop into the next episode */
+function lvEnd(ep){
+  var p = lpProg(), n = EPS.indexOf(ep), nx = n > -1 ? EPS[n + 1] : null;
+  if (ep.id === 'rewind') { p.rewound = Date.now(); p.rw = { got: LV.got, of: LV.asked }; }
+  else { p.done = p.done || {}; var prev = p.done[ep.id] || {}; p.done[ep.id] = { at: Date.now(), best: Math.max(prev.best || 0, LV.got), of: LV.asked }; if (p.at) delete p.at[ep.id]; }
+  lpSave(p); $('lvCap').innerHTML = '';
+  lvLayer('<div class="lv-end"><small>' + (n > -1 ? 'Episode ' + pad2(n + 1) + ' · done' : 'Rewind · done') + '</small><h2>That’s a wrap.</h2>' +
+    (LV.asked ? '<div class="score">' + Array.apply(null, Array(LV.asked)).map(function(_, i){ return '<i class="' + (i < LV.got ? 'on' : '') + '"></i>'; }).join('') + '<span>' + LV.got + ' of ' + LV.asked + ' right</span></div>' : '') +
+    (n > -1 ? '<div class="take">' + ep.take.map(function(t, i){ return '<div style="--i:' + i + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + gl(t[0], 0, 0, 1, 'currentColor', 1.6) + '</svg><span>' + esc(t[1]) + '</span></div>'; }).join('') + '</div>' : '') +
+    (nx ? '<div class="up"><small>Up next · Episode ' + pad2(n + 2) + '</small><button type="button" class="nxcard" data-next="' + nx.id + '">' + thumb(nx) + '<span><b>' + esc(nx.title) + '</b><em>' + esc(nx.hook) + '</em></span></button></div>' : '') + '</div>', 'dip');
+  var ui = $('lvUI'); ui.className = 'lv-ui endb';
+  ui.innerHTML = (nx ? '<button type="button" class="btn flame block" data-next="' + nx.id + '">' + ic('play', 2.2) + 'Play next</button>' : '') + '<button type="button" class="btn ghost block" id="lvDone">Back to episodes</button>';
+  document.querySelectorAll('#lv [data-next]').forEach(function(x){ x.onclick = function(){ var id = x.getAttribute('data-next'); var el = $('lv'); if (el) el.remove(); LV = null; lvOpen(id); }; });
+  $('lvDone').onclick = lvClose; lvSay('That’s a wrap.' + (nx ? ' Up next: ' + nx.title + '. ' + nx.hook : ''));
+}
 
 /* the Learn tab sits between Calendar and Me */
 (function(){ var at = 0; NAV.forEach(function(n, i){ if (n.v === 'calendar') at = i + 1; }); NAV.splice(at, 0, { v: 'learn', label: 'Learn', ic: 'learn' }); })();
-IC.learn = '<path d="M4 6.5C7 5 10 5 12 7c2-2 5-2 8-.5v12c-3-1.5-6-1.5-8 .5-2-2-5-2-8-.5z"/><path d="M12 7v12"/>';
-IC.x = IC.x || '<path d="M6 6l12 12M18 6L6 18"/>';
-IC.bulb = '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>';
+
+window.lvOpen = lvOpen; window.lvClose = lvClose; window.lpProg = lpProg; window.lvS = function(){ return LV; };
+})();
