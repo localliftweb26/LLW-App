@@ -5,7 +5,7 @@ var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, a
 var KIND_IN = { photoshoot: 'Photoshoot', sales_call: 'Sales call', site_visit: 'Site visit' }, KIND_OUT = { 'Photoshoot': 'photoshoot', 'Sales call': 'sales_call', 'Site visit': 'site_visit' };
 var CSTATE = { onboarding: 'Onboarding', building: 'Building', active: 'Active', paused: 'Paused', ended: 'Ended' };
 var FOOTER = ['Local Lift Web · (985) 400 7595', '586 Jessica Way, Covington, LA 70435', '', 'P.S. I’m a local web designer reaching out to offer my services. If you don’t want to hear from me again just reply stop and you won’t hear from me again.'];
-var LIGHT = 'call_status,call_sheet_by,called_at,called_by,call_note,id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
+var LIGHT = 'call_sheet_at,call_attempts,call_outcome,call_answered_by,call_vm_at,call_next_at,call_next_why,call_dnc,research_requested_at,call_status,call_sheet_by,called_at,called_by,call_note,id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
 
 var D = {
   biz: [], idx: {}, TEAM: [], BOOK: [], CLIENTS: [], FEED: [], ALERTS: [], TIME: [], PAYOUTS: [], REV: [], SERIES: [], CATS: [],
@@ -34,14 +34,14 @@ function mapBiz(r, b){
   b.flag = !!r.delete_flag; b.flagBy = r.delete_flagged_by || null; b.touchedBy = r.contacted_by || null;
   b.replied = r.pipeline === 'replied' ? 'Replied' : null; b.step = r.outreach_step || 0; b.sentAt = ts(r.last_contact_at);
   b.assignee = r.assignee || null; b.lead = r.lead_type || 'local'; b.leadNote = r.lead_note || '';
-  b.call = r.call_status || null; b.sheetBy = r.call_sheet_by || null; b.calledAt = ts(r.called_at); b.calledBy = r.called_by || null; b.callNote = r.call_note || '';
+  b.resReq = ts(r.research_requested_at); b.sheetAt = ts(r.call_sheet_at); b.attempts = r.call_attempts || 0; b.outcome = r.call_outcome || null; b.answeredBy = r.call_answered_by || null; b.vmAt = ts(r.call_vm_at); b.nextAt = ts(r.call_next_at); b.nextWhy = r.call_next_why || null; b.dnc = !!r.call_dnc; b.call = r.call_status || null; b.sheetBy = r.call_sheet_by || null; b.calledAt = ts(r.called_at); b.calledBy = r.called_by || null; b.callNote = r.call_note || '';
   return b;
 }
 function upsertBiz(r){ var b = D.idx[r.id]; if (b) mapBiz(r, b); else { b = mapBiz(r); D.biz.push(b); D.idx[b.id] = b; } return b; }
 function mapPerson(p, rate, old){
   var x = old || {}; rate = rate || {};
   var pr = p.perms || {}, any = pr.work || pr.outreach || pr.book || pr.clock;
-  x.id = p.id; x.name = p.name || p.email; x.email = p.email; x.dbRole = p.role; x.status = p.status;
+  x.id = p.id; x.phone = p.phone || ''; x.name = p.name || p.email; x.email = p.email; x.dbRole = p.role; x.status = p.status;
   x.title = p.title || (p.role === 'owner' ? 'Owner' : p.role === 'admin' ? 'Admin' : 'Team member');
   x.role = p.role === 'owner' ? 'owner' : p.role === 'admin' ? 'admin' : any ? 'staff' : 'viewer';
   x.last = ts(p.last_seen) || ts(p.created_at); x.perms = { work: pr.work ? 1 : 0, outreach: pr.outreach ? 1 : 0, book: pr.book ? 1 : 0, clock: pr.clock ? 1 : 0, autosend: pr.autosend ? 1 : 0 };
@@ -100,9 +100,10 @@ async function loadRest(meId){
   D.PAYOUTS = r[9].data || [];
   // outbox, sending inboxes, text templates
   var r2 = await Promise.all([sb.from('inboxes').select('*'), sb.from('outbox').select('*').in('status', ['review', 'approved', 'sending']).order('created_at', { ascending: false }).limit(600),
-    sb.from('outbox').select('*').gte('created_at', new Date(Date.now() - 14 * 864e5).toISOString()).order('created_at', { ascending: false }).limit(600), sb.from('text_templates').select('*').order('sort')]);
+    sb.from('outbox').select('*').gte('created_at', new Date(Date.now() - 14 * 864e5).toISOString()).order('created_at', { ascending: false }).limit(600), sb.from('text_templates').select('*').order('sort'), sb.from('biz_research').select('*').order('researched_at', { ascending: false }).limit(5000)]);
   r2.forEach(function(x){ if (x.error) console.warn(x.error.message); });
   D.INBOX = {}; (r2[0].data || []).forEach(function(x){ D.INBOX[x.profile_id] = mapInbox(x); });
+  D.RES = {}; (r2[4].data || []).forEach(function(x){ D.RES[x.business_id] = x; });
   var seenOut = {}; D.OUT = (r2[1].data || []).concat(r2[2].data || []).filter(function(x){ if (seenOut[x.id]) return false; seenOut[x.id] = 1; return true; }).map(function(x){ return mapOut(x); });
   D.TPL = r2[3].data || [];
 }
@@ -138,6 +139,7 @@ function live(){
     if (p.eventType !== 'DELETE' && p.new.status !== 'cancelled') D.BOOK.push(mapBook(p.new));
     D.BOOK.sort(function(a, b){ return a.at - b.at; }); soon();
   });
+  ch.on('postgres_changes', { event: '*', schema: 'public', table: 'biz_research' }, function(p){ if (p.new && p.new.business_id) { D.RES[p.new.business_id] = p.new; soon(); } });
   ch.on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, function(p){
     D.CLIENTS = D.CLIENTS.filter(function(c){ return c.id !== (p.new && p.new.id || p.old.id); });
     if (p.eventType !== 'DELETE') D.CLIENTS.unshift(mapClient(p.new)); buildRev(); soon();
@@ -1413,7 +1415,7 @@ function leadFilter(list, tab){
   });
   r.forEach(distOf);
   var wsRank = { none: 0, check: 1, wait: 2, has: 3 };
-  if (tab === 'new') r.sort(function(a, b){ return (b.assignee === ME.id) - (a.assignee === ME.id) || wsRank[a.ws] - wsRank[b.ws] || (a.dist || 0) - (b.dist || 0); });
+  if (tab === 'new') r.sort(function(a, b){ return (b.assignee === ME.id) - (a.assignee === ME.id) || resRank(b) - resRank(a) || wsRank[a.ws] - wsRank[b.ws] || (a.dist || 0) - (b.dist || 0); });
   else if (tab === 'followup') r.sort(function(a, b){ return (a.sentAt || 0) - (b.sentAt || 0); });
   else if (tab === 'calls') r.sort(function(a, b){ return !!b.replied - !!a.replied || (b.calledAt || 0) - (a.calledAt || 0); });
   else r.sort(function(a, b){ return !!b.replied - !!a.replied || (b.sentAt || 0) - (a.sentAt || 0); });
@@ -1431,7 +1433,7 @@ function lrow(b){
   return '<div class="lrow" data-id="' + b.id + '"' + (sl ? ' data-sl="1"' : '') + (sr ? ' data-sr="1"' : '') + '>' +
     (sl ? '<div class="lunder ul" aria-hidden="true">Approve' + ic('send', 2.2) + '</div>' : '') + (sr ? '<div class="lunder ur" aria-hidden="true">' + ic('eyeoff', 2.2) + 'Ignore</div>' : '') +
     '<div class="lfront" data-act="biz" data-id="' + b.id + '" role="button" tabindex="0">' + wsIcon(b) +
-    '<span class="t"><b>' + esc(b.name) + '</b><small>' + tag + sub + '</small></span>' +
+    '<span class="t"><b>' + esc(b.name) + crestOf(b) + '</b><small>' + tag + sub + '</small></span>' +
     (b.phone && ROLE !== 'viewer' ? '<a class="lcall" href="' + esc(telOf(b)) + '" data-act="call" aria-label="Call ' + esc(b.name) + '">' + ic('phone', 2) + '</a>' : '') + '</div></div>';
 }
 function leadsListHtml(list){
@@ -1532,10 +1534,11 @@ function bizHtml(b){
   var h = '<div class="ltop"><button class="ibtn" data-act="close" aria-label="Close" type="button">' + ic('back', 2.2) + '</button>' +
     (work ? '<button class="ibtn" data-act="umore" data-id="' + b.id + '" aria-label="More actions" type="button">' + ic('dots', 2.6) + '</button>' : '') + '</div>';
   h += '<div class="lphotos" id="lph">' + phHtml(b) + '</div>';
-  h += '<div class="lhead"><small>' + esc(b.cat) + (d != null ? ' · ' + d.toFixed(1) + ' mi away' : '') + '</small><h2 id="bizName">' + esc(b.name) + '</h2>' +
+  h += '<div class="lhead"><small>' + esc(b.cat) + (d != null ? ' · ' + d.toFixed(1) + ' mi away' : '') + '</small><h2 id="bizName">' + esc(b.name) + crestOf(b, 1) + '</h2>' +
     (b.address ? '<p>' + esc(b.address) + '</p>' : '') + '<div id="lstars">' + starsHtml(b) + '</div><div class="ltags">' + '<span class="tag wstag ' + (b.ws === 'none' ? 'fl' : '') + '">' + wsIcon(b, 'sm') + (b.ws === 'none' ? 'No website' : wsShort(b)) + '</span>' + statusTag(b) + '</div></div>';
   if (b.lead && b.lead !== 'local') h += '<div class="lockmsg">' + ic('lock') + '<span><b>' + (b.lead === 'chain' ? 'Chain or franchise.' : 'Not a business we pitch.') + '</b> ' + esc(b.leadNote || '') + '</span></div>';
   var tile = function(on, cls, inner, attrs){ return on ? '<' + (attrs.indexOf('href=') >= 0 ? 'a' : 'button type="button"') + ' class="atile ' + cls + '" ' + attrs + '>' + inner + '</' + (attrs.indexOf('href=') >= 0 ? 'a' : 'button') + '>' : '<span class="atile off" aria-disabled="true">' + inner + '</span>'; };
+  h += legitStrip(b);
   h += '<div class="agrid">' +
     tile(!!b.phone && work, 'pri', ic('phone', 2) + 'Call', 'href="' + esc(telOf(b)) + '" data-act="call"') +
     tile(!!b.phone && work, '', ic('text', 1.9) + 'Text', 'data-act="texts" data-id="' + b.id + '"') +
@@ -2047,6 +2050,92 @@ IC.brush = '<path d="M14 4l6 6-9 9H5v-6z"/><path d="M12 6l6 6"/>';
 IC.ig = '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r=".6"/>';
 function tickSvg(){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" pathLength="1"/></svg>'; }
 function ownerP(){ return D.TEAM.filter(function(p){ return p.dbRole === 'owner'; })[0] || { name: 'Robert' }; }
+D.RES = D.RES || {};
+function resOf(b){ return b && D.RES[b.id] || null; }
+function resRank(b){ var r = resOf(b); return r ? (r.hot ? (r.verified ? 3 : 2) : 0) : 0; }
+function crestSvg(on){ return '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="cs1" d="M12 2.6 19.4 5.4v6.1c0 4.6-3.1 8.4-7.4 9.9-4.3-1.5-7.4-5.3-7.4-9.9V5.4z"/>' + (on ? '<path class="cs2" d="m8.3 12.2 2.6 2.6 4.9-5.3"/>' : '<path class="cs3" d="M9 10.5h6M9 13.5h4"/>') + '</svg>'; }
+function crestOf(b, big){ var r = resOf(b); if (!r || r.status === 'closed' || r.status === 'chain') return '';
+  return '<span class="crest' + (r.verified ? ' on' : '') + (big ? ' big' : '') + '" title="' + (r.verified ? 'Lift Legit Badge' : 'Lift report') + '" aria-label="' + (r.verified ? 'Lift Legit Badge' : 'Has a Lift report') + '">' + crestSvg(r.verified) + '</span>'; }
+function srcName(u){ try { return new URL(u).hostname.replace(/^www\.|^m\./, '').replace(/\.com$/, ''); } catch (e) { return 'source'; } }
+function resCard(b){
+  var r = resOf(b); if (!r) return '';
+  var L = function(a){ return Array.isArray(a) ? a : []; }, fact = function(f){ return '<li>' + esc(f.t || f) + (f.src ? ' <a href="' + esc(f.src) + '" target="_blank" rel="noopener" class="rsrc">' + esc(srcName(f.src)) + '</a>' : '') + '</li>'; };
+  var h = '<div class="ucard rescard' + (r.verified ? ' on' : '') + '"><div class="reshead">' + crestSvg(r.verified) + '<div><b>' + (r.verified ? 'Researched and verified' : 'Researched') + '</b><small>' +
+    esc(day(Date.parse(r.researched_at))) + (r.hot ? ' · <em class="hot">hot lead</em>' : r.status === 'closed' ? ' · closed' : r.status === 'chain' ? ' · chain' : '') + '</small></div></div>';
+  if (r.summary) h += '<p class="upitch">' + esc(r.summary) + '</p>';
+  var kv = []; if (r.since) kv.push(['Open since', esc(r.since)]); if (r.owner) kv.push(['Owner', esc(r.owner)]); if (r.verdict) kv.push(['Verdict', esc(r.verdict)]);
+  if (kv.length) h += '<dl class="ukv">' + kv.map(function(x){ return '<dt>' + x[0] + '</dt><dd>' + x[1] + '</dd>'; }).join('') + '</dl>';
+  if (L(r.hooks).length) h += '<div class="lab">Talking points</div><ul class="reslist hooks">' + L(r.hooks).map(fact).join('') + '</ul>';
+  if (L(r.facts).length) h += '<div class="lab">What we found</div><ul class="reslist">' + L(r.facts).map(fact).join('') + '</ul>';
+  if (L(r.gaps).length) h += '<div class="lab">Gaps we can fix</div><ul class="reslist gaps">' + L(r.gaps).map(function(g){ return '<li>' + esc(g) + '</li>'; }).join('') + '</ul>';
+  if (r.emails) h += '<button class="btn sm ghost" data-go="inbox" type="button" style="margin-top:10px">' + r.emails + ' personal email' + (r.emails === 1 ? '' : 's') + ' in Outbox</button>';
+  return h + '</div>';
+}
+/* Lift Legit: Verify queues a business for the next morning's research; View report opens the full report */
+function legitStrip(b){
+  var r = resOf(b), q = !!b.resReq, can_ = canCall() || isOwner();
+  if (!r && !can_) return '';
+  var h = '<div class="legit' + (r && r.verified ? ' on' : '') + '">' + '<span class="lgic">' + crestSvg(!!(r && r.verified)) + '</span><span class="t"><b>' +
+    (r ? (r.verified ? 'Lift Legit Badge' : 'Lift report') : q ? 'Queued for research' : 'Not researched yet') + '</b><small>' +
+    (r ? (r.verified ? 'Verified ' : 'Researched ') + esc(day(Date.parse(r.researched_at))) + (r.hot ? ' · hot lead' : '') + (q ? ' · re-check queued' : '') : q ? 'It gets researched first thing tomorrow morning' : 'Verify it and we research it tomorrow morning') + '</small></span>';
+  if (r) h += '<button class="btn sm' + (r.verified ? ' flame' : ' ghost') + '" type="button" data-act="lreport" data-id="' + b.id + '">View report</button>';
+  if (can_ && !q && !r) h += '<button class="btn sm flame" type="button" data-act="lverify" data-id="' + b.id + '">Verify</button>';
+  if (can_ && q) h += '<button class="btn sm ghost" type="button" data-act="lunverify" data-id="' + b.id + '">Cancel</button>';
+  return h + '</div>';
+}
+function legitRepaint(b){ var s = document.querySelector('#bizSheet .legit'); if (s) s.outerHTML = legitStrip(b); }
+ACT.lverify = async function(a){ var b = B(a.getAttribute('data-id')); a.disabled = true;
+  var r = await sb.rpc('request_research', { b: b.id, want: true });
+  if (r.error) { a.disabled = false; return toast(niceErr(r.error), true); }
+  b.resReq = Date.now(); legitRepaint(b); toast('Queued. It gets researched first thing tomorrow morning.'); };
+ACT.lunverify = async function(a){ var b = B(a.getAttribute('data-id'));
+  var r = await sb.rpc('request_research', { b: b.id, want: false }); if (r.error) return toast(niceErr(r.error), true);
+  b.resReq = null; legitRepaint(b); toast('Research request cancelled'); };
+ACT.lreverify = async function(a){ var b = B(a.getAttribute('data-id'));
+  var r = await sb.rpc('request_research', { b: b.id, want: true }); if (r.error) return toast(niceErr(r.error), true);
+  b.resReq = Date.now(); legitRepaint(b); toast('Fresh research queued for tomorrow morning'); a.textContent = 'Queued'; a.disabled = true; };
+ACT.lreport = async function(a){
+  var b = B(a.getAttribute('data-id')), p = openSheet('<div class="rpt">' + reportHtml(b, null) + '</div>', 'sheet'); p.classList.add('wide');
+  var g = await sb.from('businesses').select('google').eq('id', b.id).maybeSingle();
+  var box = p.querySelector('#rptG'); if (box) box.outerHTML = googleHtml(g.data && g.data.google);
+};
+function rStars(n){ var f = Math.round((n || 0) * 2) / 2, h = ''; for (var i = 1; i <= 5; i++) h += '<i class="' + (f >= i ? 'f' : f >= i - .5 ? 'h' : '') + '"></i>'; return '<span class="rstars">' + h + '</span>'; }
+function fmtK(n){ return n == null ? '' : n >= 1000 ? (Math.round(n / 100) / 10) + 'K' : String(n); }
+function googleHtml(g){
+  if (!g) return '<div class="ucard rptg"><div class="lab">Google</div><p class="faint small">No Google data yet. It fills in on the next research run.</p></div>';
+  if (!g.found || g.rating == null) { var why = { no_key: 'Google data turns on once a Google Maps key is added in Settings.', not_on_google: 'Not on Google Maps.', monthly_free_limit: 'Google’s free monthly amount is used up. It refills on the 1st.' }[g.reason] || 'No Google rating found.';
+    return '<div class="ucard rptg"><div class="lab">Google</div><p class="faint small">' + esc(why) + '</p></div>'; }
+  var h = '<div class="ucard rptg"><div class="lab">Google' + (g.maps ? '<a class="lnk" href="' + esc(g.maps) + '" target="_blank" rel="noopener">Open in Maps</a>' : '') + '</div>' +
+    '<div class="rptstar"><b>' + Number(g.rating).toFixed(1) + '</b><div>' + rStars(g.rating) + '<small>' + fmtN(g.count || 0) + ' reviews</small></div></div>';
+  if ((g.reviews || []).length) h += '<div class="lab" style="margin-top:12px">What customers say</div><div class="rptrev">' + g.reviews.slice(0, 4).map(function(r){ return '<blockquote>' + rStars(r.rating) + '<p>' + esc(String(r.text || '').slice(0, 260)) + (String(r.text || '').length > 260 ? '…' : '') + '</p><small>' + esc(r.when || '') + '</small></blockquote>'; }).join('') + '</div>';
+  if ((g.hours || []).length) h += '<details class="rpthours"><summary>Hours</summary><ul>' + g.hours.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></details>';
+  return h + '</div>';
+}
+function reportHtml(b, g){
+  var r = resOf(b); if (!r) return '<p class="faint">No report yet.</p>';
+  var L = function(a){ return Array.isArray(a) ? a : []; }, sg = r.signals || {}, fact = function(f){ return '<li>' + esc(f.t || f) + (f.src ? ' <a href="' + esc(f.src) + '" target="_blank" rel="noopener" class="rsrc">' + esc(srcName(f.src)) + '</a>' : '') + '</li>'; };
+  var HL = { thriving: 'Thriving', steady: 'Steady', struggling: 'Struggling', unknown: 'Unclear' };
+  var h = '<div class="rpthead' + (r.verified ? ' on' : '') + '">' + crestSvg(r.verified) + '<div><div class="eyebrow">' + (r.verified ? 'Lift Legit Badge' : 'Lift report') + '</div><h2>' + esc(b.name) + '</h2><small>' +
+    esc([b.cat, b.town].filter(Boolean).join(' · ')) + ' · ' + (r.verified ? 'verified ' : 'researched ') + esc(day(Date.parse(r.researched_at))) + '</small></div></div>';
+  var pills = []; if (r.hot) pills.push('<span class="pill hot">Hot lead</span>'); if (sg.health && sg.health !== 'unknown') pills.push('<span class="pill ' + esc(sg.health) + '">' + HL[sg.health] + '</span>');
+  if (r.status && r.status !== 'open') pills.push('<span class="pill">' + esc(r.status === 'unclear' ? 'Status unclear' : r.status) + '</span>');
+  if (pills.length) h += '<div class="rptpills">' + pills.join('') + '</div>';
+  if (r.summary) h += '<p class="rptsum">' + esc(r.summary) + '</p>';
+  var tiles = [['Open since', r.since], ['Owner', r.owner], ['Google', sg.google_rating != null ? Number(sg.google_rating).toFixed(1) + '★' + (sg.google_reviews != null ? ' · ' + fmtN(sg.google_reviews) : '') : null], ['Followers', sg.followers_total != null ? fmtK(sg.followers_total) : null], ['Locations', sg.locations], ['Hiring', sg.hiring == null ? null : sg.hiring ? 'Yes' : 'No']].filter(function(t){ return t[1] != null && t[1] !== ''; });
+  if (tiles.length) h += '<div class="rpttiles">' + tiles.map(function(t, i){ return '<div style="--i:' + i + '"><small>' + t[0] + '</small><b>' + esc(String(t[1])) + '</b></div>'; }).join('') + '</div>';
+  if (sg.health_why || sg.review_trend || sg.press) h += '<div class="ucard"><div class="lab">How they’re doing</div>' + [sg.health_why, sg.review_trend, sg.press].filter(Boolean).map(function(x){ return '<p class="upitch" style="margin-top:4px">' + esc(x) + '</p>'; }).join('') + '</div>';
+  h += '<div id="rptG">' + (g ? googleHtml(g) : '<div class="ucard rptg"><div class="lab">Google</div><p class="faint small">Loading…</p></div>') + '</div>';
+  if (L(r.socials).length) h += '<div class="ucard"><div class="lab">Social</div><div class="rptsoc">' + L(r.socials).map(function(s){ return '<a href="' + esc(s.url || '#') + '" target="_blank" rel="noopener"><b>' + esc(s.site || srcName(s.url)) + '</b><small>' +
+      esc([s.followers != null ? fmtK(s.followers) + ' followers' : '', s.last_post ? 'last post ' + s.last_post : ''].filter(Boolean).join(' · ') || 'Open') + '</small></a>'; }).join('') + '</div></div>';
+  if (L(r.hooks).length) h += '<div class="ucard"><div class="lab">Talking points</div><ul class="reslist hooks">' + L(r.hooks).map(fact).join('') + '</ul></div>';
+  if (L(r.facts).length) h += '<div class="ucard"><div class="lab">What we found</div><ul class="reslist">' + L(r.facts).map(fact).join('') + '</ul></div>';
+  if (L(r.gaps).length) h += '<div class="ucard"><div class="lab">Gaps we can fix</div><ul class="reslist gaps">' + L(r.gaps).map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
+  if (r.verdict) h += '<div class="ucard"><div class="lab">Verdict</div><p class="upitch">' + esc(r.verdict) + '</p></div>';
+  if (L(r.sources).length) h += '<details class="rptsrc"><summary>' + L(r.sources).length + ' sources</summary><ul>' + L(r.sources).map(function(u){ return '<li><a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(String(u).replace(/^https?:\/\/(www\.)?/, '').slice(0, 70)) + '</a></li>'; }).join('') + '</ul></details>';
+  h += '<div class="rptbtns">' + (r.emails ? '<button class="btn flame" type="button" data-go="inbox">' + r.emails + ' email' + (r.emails === 1 ? '' : 's') + ' in Outbox</button>' : '') +
+    ((canCall() || isOwner()) ? '<button class="btn ghost" type="button" data-act="lreverify" data-id="' + b.id + '"' + (b.resReq ? ' disabled>Queued' : '>Research again') + '</button>' : '') + '</div>';
+  return h;
+}
 function nrm(s){ return String(s || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9.\s]/g, ' ').replace(/\s+/g, ' ').trim(); }
 
 /* ---------------------------------------------------------------- request filter ----
@@ -2077,7 +2166,7 @@ var RQ_SYN = [
   [/^(accountants?|accounting|cpas?|tax|bookkeepers?)$/, /account|tax|bookkeep|cpa/i, 'Accountants'], [/^(movers?|moving)$/, /moving|movers/i, 'Movers'], [/^(storage)$/, /storage/i, 'Storage']
 ];
 var RQ_STOP = ' a an the and or of in at on for to with that which who are is be show me find get give list all any our leads lead businesses business places place companies company ones people them their there please just some near around from by i want see need who what where ';
-var RQ_EX = ['No website in Covington', 'Salons with an email', 'Not contacted within 5 miles', 'Talked on a cold call', 'Weak website restaurants', 'Replied'];
+var RQ_EX = ['Hot verified', 'No website in Covington', 'Salons with an email', 'Not contacted within 5 miles', 'Talked on a cold call', 'Weak website restaurants', 'Replied'];
 function rqOn(){ return !!(LV.req && LV.req.parts.length); }
 function rqParse(text){
   var s = ' ' + nrm(text) + ' ', parts = [], R = { parts: parts, sort: null, limit: 0 };
@@ -2110,6 +2199,9 @@ function rqParse(text){
   take(/ clients? /, function(){ add('st', 'Clients', function(b){ return b.status === 'client'; }); }) ||
   take(/ (ignored|skipped) /, function(){ add('st', 'Ignored', function(b){ return b.pipe === 'skipped'; }); }) ||
   take(/ flagged /, function(){ add('st', 'Flagged', function(b){ return b.flag; }); });
+  var rv = take(/ (crest|verified|researched and verified) /, function(){ add('ver', 'Verified', function(b){ var r = resOf(b); return !!(r && r.verified); }); });
+  var rh = take(/ hot( leads?)? /, function(){ add('hot', 'Hot', function(b){ var r = resOf(b); return !!(r && r.hot); }); });
+  if (!rv && !rh) take(/ researched /, function(){ add('res', 'Researched', function(b){ return !!resOf(b); }); });
   take(/ (unassigned|not assigned) /, function(){ add('who', 'Unassigned', function(b){ return !b.assignee; }); }) ||
   take(/ (mine|my leads|my own|assigned to me) /, function(){ add('who', 'Mine', function(b){ return b.assignee === ME.id || mineToo(b) || b.calledBy === ME.id; }); });
   D.TEAM.forEach(function(p){ var fn = nrm(first(p.name)); if (!fn || fn.length < 3 || p.id === ME.id) return;
@@ -2159,79 +2251,33 @@ function rqBar(){
     LV.req.parts.map(function(p){ return '<button type="button" class="chip on rqc" data-act="rqdrop" data-k="' + esc(p.key) + '" aria-label="Remove ' + esc(p.label) + '">' + esc(p.label) + ' <i>✕</i></button>'; }).join('') + '</div></div>';
 }
 function rqSet(q){ LV.q = q; LV.req = rqParse(q); LV.n = 40; var i = $('lq'); if (i && i.value !== q) i.value = q; refreshLeads(); }
-ACT.rqtry = function(a){ rqSet(a.getAttribute('data-q')); };
+ACT.rqtry = function(a){ var q = a.getAttribute('data-q'); if (view !== 'leads') { LV.q = q; LV.req = rqParse(q); LV.n = 40; go('leads'); } else rqSet(q); };
 ACT.rqclear = function(){ rqSet(''); var i = $('lq'); if (i) i.focus(); };
 ACT.rqdrop = function(a){ var k = a.getAttribute('data-k'); a.classList.add('bye');
   setTimeout(function(){ rqSet(LV.req.parts.filter(function(p){ return p.key !== k; }).map(function(p){ return p.label.replace(/[“”]/g, '').replace(/’s$/, 's'); }).join(' ').toLowerCase()); }, 160); };
 
 /* ---------------------------------------------------------------- cold call sheet ---- */
-function mySheet(){ return D.biz.filter(function(b){ return b.call === 'sheet' && b.sheetBy === ME.id; }); }
+function mySheet(){ var c = Date.now() - 16 * 36e5; return D.biz.filter(function(b){ return b.sheetBy === ME.id && !b.dnc && b.lead === 'local' && (!b.sheetAt || b.sheetAt > c); }); }
 function calledToday(){ var t = dayStart(Date.now()); return D.biz.filter(function(b){ return b.calledBy === ME.id && b.calledAt >= t && (b.call === 'answered' || b.call === 'noanswer'); }); }
 function canCall(){ return ROLE !== 'viewer' && ROLE !== 'guest' && (isOwner() || can('work') || can('outreach')); }
 function callOut(b){ return D.OUT.filter(function(o){ return o.biz === b.id && /^call-/.test(o.variant); }).sort(function(x, y){ return x.step - y.step; }); }
-function callMail(step, outcome, ws, sender, caller){
-  var site = ws === 'has' ? 'a new website' : 'a website', who = !caller || caller === sender ? 'I' : 'My teammate ' + caller, main;
-  if (outcome === 'answered') main = 'Thanks for picking up earlier. Like ' + (who === 'I' ? 'I' : 'we') + ' said on the phone, I went ahead and built you ' + site + '.\nWhenever you wanna see it just hit me back and I\'ll send it over.';
-  else main = [who + ' tried giving you a call earlier but couldn\'t catch you. I went ahead and built you ' + site + '.\nIf you wanna check it out just hit me back.',
-    'Just bumping this up. The site I made for you is ready whenever you wanna see it.',
-    'Didn\'t wanna let this slip. I can send you a quick preview of it if that\'s easier.\nJust reply yes and it\'s yours to look at.',
-    'Last one from me. If now\'s not a good time no worries at all.\nThe site\'s ready whenever you are, just hit me back.'][Math.min(step, 4) - 1];
-  return { subject: outcome === 'answered' ? 'good talking with you' : 'tried calling you',
-    body: 'Hey,\n\n' + main + '\n\n' + sender + '\nLocal Lift Web · (985) 400 7595\n586 Jessica Way, Covington, LA 70435\n\nP.S. I\'m a local web designer reaching out to offer my services. If you don\'t want to hear from me again just reply stop and you won\'t hear from me again.' };
-}
 function callTag(b){
   if (b.replied) return '<em class="hot">Replied</em> · ';
   var o = callOut(b), sent = o.filter(function(x){ return x.status === 'sent'; }).length, live = o.filter(function(x){ return ['review', 'approved', 'sending'].indexOf(x.status) >= 0; }).length;
   var e = !o.length ? (b.email ? '' : ' · no email') : live ? ' · email ' + Math.min(o.length, sent + 1) + ' of ' + o.length : ' · ' + sent + ' of ' + o.length + ' sent';
-  return '<em' + (b.call === 'answered' ? ' class="hot"' : '') + '>' + (b.call === 'answered' ? 'Talked' : 'No answer') + '</em>' + esc(e) + ' · ';
+  return (b.vmAt ? '<span class="vmb" title="Voicemail left">🎙 ' + esc(shortDay(b.vmAt)) + '</span> ' : '') + '<em' + (b.call === 'answered' ? ' class="hot"' : '') + '>' + (b.dnc ? 'Don\u2019t call' : b.call === 'answered' ? (CALL_OUT[b.outcome] || 'Talked') : 'No answer') + '</em>' + esc(e) + (b.nextAt && !b.dnc ? ' · ' + esc(nextLabel(b)) : '') + ' · ';
 }
 function callsHead(){
   var me = mySheet().length, A = leadSets().calls, talk = 0, na = 0, rep = 0;
   A.forEach(function(b){ if (b.replied) rep++; if (b.call === 'answered') talk++; else na++; });
-  return (canCall() ? '<button type="button" class="cshead" data-go="calls"><span class="csic">' + ic('phone', 2) + '</span><span class="t"><b>' + (me ? me + ' to call on your sheet' : 'Make a call sheet') + '</b><small>' +
-    (me ? 'Pick up where you left off' : '25 businesses nobody has reached yet, no website first') + '</small></span>' + ic('chev', 2) + '</button>' : '') +
+  return (canCall() ? '<button type="button" class="cshead" ' + (me ? 'data-go="calls"' : 'data-act="cgrab"') + '><span class="csic">' + ic('phone', 2) + '</span><span class="t"><b>' + (me ? me + ' to call · Start calling' : 'Grab 25 to call') + '</b><small>' +
+    (me ? 'Pick up where you left off' : 'Researched leads first, only ones it\u2019s polite to call right now') + '</small></span>' + ic('chev', 2) + '</button>' : '') +
     (A.length ? '<div class="csstats"><div><b data-count="' + talk + '">' + talk + '</b>talked</div><div><b data-count="' + na + '">' + na + '</b>no answer</div><div><b data-count="' + rep + '">' + rep + '</b>replied</div></div>' : '');
 }
-var CSD = {}, CSH = null;
-VIEWS.calls = function(){
-  var wsRank = { none: 0, check: 1, wait: 2, has: 3 };
-  var to = mySheet().sort(function(a, b){ return wsRank[a.ws] - wsRank[b.ws] || (a.sheetAt || 0) - (b.sheetAt || 0) || a.name.localeCompare(b.name); }), done = calledToday().sort(function(a, b){ return b.calledAt - a.calledAt; });
-  var total = to.length + done.length, pct = total ? Math.round(done.length / total * 100) : 0;
-  var h = '<button class="backlink" type="button" data-go="leads">' + ic('back', 2.2) + 'Leads</button><div class="uhead"><h1 class="display uh1">Call sheet</h1>' +
-    (canCall() && total && to.length < 25 ? '<button class="btn sm ghost" data-act="csbuild" type="button">' + ic('plus', 2.2) + (to.length ? 'Refill to 25' : 'New sheet') + '</button>' : '') + '</div>';
-  if (!canCall()) return h + '<div class="lockmsg">' + ic('lock') + '<span>Your account can’t make calls. Ask Robert.</span></div>';
-  if (!total) return h + emptyBox(ILL.done, 'No call sheet yet', 'We pick 25 local businesses nobody has reached yet, the ones with no website first. Call down the list and tap what happened. The emails take care of themselves.',
-    '<button class="btn flame" data-act="csbuild" type="button">Make my call sheet</button>');
-  h += '<div class="csprog"><div class="csnum"><b data-count="' + done.length + '">0</b><span>of ' + total + ' called today</span></div><div class="cbar"><i style="width:' + pct + '%"></i></div>' +
-    '<p>' + (to.length ? 'Tap Call, then tell us how it went. No answer sends a short email and 3 follow-ups. Talked sends one email.' : 'Sheet done. Nice work. Refill it for more.') + '</p></div>';
-  if (to.length) h += '<div class="lab ulab">To call · ' + to.length + '</div><div class="cslist">' + to.map(csRow).join('') + '</div>';
-  if (done.length) h += '<div class="lab ulab">Called today · ' + done.length + '</div><div class="cslist">' + done.map(csDone).join('') + '</div>';
-  h += '<button class="btn ghost block" type="button" data-act="lfgo" data-f="calls" style="margin-top:14px">Every cold call and its emails</button>';
-  return h;
-};
-function csRow(b, i){
-  return '<div class="csrow' + (CSD[b.id] ? ' dialed' : '') + '" data-id="' + b.id + '" style="--i:' + Math.min(i, 14) + '"><div class="cstop"><span class="csn">' + (i + 1) + '</span>' +
-    '<button type="button" class="t" data-act="biz" data-id="' + b.id + '"><b>' + esc(b.name) + '</b><small>' + (b.ws === 'none' ? '<em class="hot">No website</em> · ' : '<em>' + esc(wsShort(b)) + '</em> · ') + esc([b.cat, b.town].filter(Boolean).join(' · ')) + '</small></button>' +
-    '<a class="cscall" href="' + esc(telOf(b)) + '" data-act="csdial" data-id="' + b.id + '" aria-label="Call ' + esc(b.name) + '">' + ic('phone', 2.1) + '</a></div>' +
-    '<div class="csbtns"><button class="btn sm ghost" data-act="cslog" data-o="noanswer" data-id="' + b.id + '" type="button">No answer</button><button class="btn sm ghost" data-act="cslog" data-o="answered" data-id="' + b.id + '" type="button">Talked</button>' +
-    '<button class="ibtn sm csx" data-act="csdrop" data-id="' + b.id + '" type="button" aria-label="Take ' + esc(b.name) + ' off the sheet">' + ic('x', 2) + '</button></div></div>';
-}
-function csDone(b){
-  return '<div class="csrow done" data-id="' + b.id + '"><div class="cstop"><span class="csn ok">' + tickSvg() + '</span><button type="button" class="t" data-act="biz" data-id="' + b.id + '"><b>' + esc(b.name) + '</b><small>' + callTag(b) + esc(hm(b.calledAt)) + '</small></button></div></div>';
-}
-ACT.csdial = function(a){ var id = a.getAttribute('data-id'); CSD[id] = Date.now(); var r = a.closest('.csrow'); if (r) r.classList.add('dialed'); };
 async function refetchBiz(ids){ var r = await sb.from('businesses').select(LIGHT).in('id', ids); if (r.error) { toast(niceErr(r.error), true); return []; } (r.data || []).forEach(upsertBiz); return r.data || []; }
-ACT.csbuild = async function(a){
-  if (a) a.disabled = true;
-  var r = await sb.rpc('build_call_sheet', { n: 25 });
-  if (r.error) { if (a) a.disabled = false; return toast(niceErr(r.error), true); }
-  var got = await sb.from('businesses').select(LIGHT).eq('call_status', 'sheet').eq('call_sheet_by', ME.id).limit(60);
-  (got.data || []).forEach(upsertBiz);
-  toast(r.data ? r.data + ' businesses on your sheet' : 'Nobody left to add right now'); buildNav();
-  if (view === 'calls') rerender(); else go('calls');
-};
 ACT.csadd = async function(a){ var b = B(a.getAttribute('data-id'));
-  var ok = await saveBiz(b, { call_status: 'sheet', call_sheet_by: ME.id, call_sheet_at: new Date().toISOString() }, b.name + ' is on your call sheet');
+  if (b.dnc) return toast(b.name + ' asked not to be called', true);
+  var ok = await saveBiz(b, { call_status: b.call || 'sheet', call_sheet_by: ME.id, call_sheet_at: new Date().toISOString() }, b.name + ' is on your call sheet');
   if (ok) { buildNav(); if (view === 'leads') refreshLeads(); }
 };
 ACT.csdrop = async function(a){ var b = B(a.getAttribute('data-id')), r = a.closest('.csrow'); if (r) r.classList.add('gone');
@@ -2241,37 +2287,6 @@ ACT.csdrop = async function(a){ var b = B(a.getAttribute('data-id')), r = a.clos
   undoToast(b.name + ' is off your sheet', function(){ saveBiz(b, { call_status: 'sheet', call_sheet_by: ME.id, call_sheet_at: new Date().toISOString() }).then(function(){ if (view === 'calls') rerender(); }); });
 };
 function senderFirst(){ var ib = myInbox(); return first(ib && ib.status === 'connected' ? ME.name : ownerP().name); }
-ACT.cslog = function(a){ CSH = { id: a.getAttribute('data-id'), o: a.getAttribute('data-o') }; openSheet(csLogHtml(), 'sheet'); };
-ACT.csout = function(a){ CSH.o = a.getAttribute('data-o'); var n = $('csNote'), v = n ? n.value : '', c = $('csSend'), on = c ? c.checked : true; var p = $('sheetPanel'); p.innerHTML = '<div class="grab"></div>' + csLogHtml(); if ($('csNote')) $('csNote').value = v; if ($('csSend')) $('csSend').checked = on; };
-function csLogHtml(){
-  var b = B(CSH.id), ans = CSH.o === 'answered', mail = b.email && b.email.addr, blocked = b.replied || b.status === 'client' || b.pipe === 'skipped', h;
-  h = '<div class="eyebrow">Cold call</div><h2>' + esc(b.name) + '</h2><div class="useg two" role="tablist" aria-label="How it went">' +
-    [['noanswer', 'No answer'], ['answered', 'Talked']].map(function(t){ return '<button type="button" role="tab" aria-selected="' + (CSH.o === t[0]) + '" class="' + (CSH.o === t[0] ? 'on' : '') + '" data-act="csout" data-o="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
-  h += '<label class="lb" for="csNote">Note, if any</label><textarea class="txt" id="csNote" rows="2" placeholder="' + (ans ? 'Wants to see the site Friday' : 'Left a voicemail') + '"></textarea>';
-  if (mail && !blocked) {
-    var m = callMail(1, CSH.o, b.ws, senderFirst(), first(ME.name));
-    h += '<label class="ucheck csmail"><input type="checkbox" id="csSend" checked><span>Email them at <b>' + esc(mail) + '</b></span></label>' +
-      '<div class="csplan">' + (ans ? '<div><i>1</i><span>“' + esc(m.subject) + '” goes out in the next send window</span></div>' :
-        '<div><i>1</i><span>“' + esc(m.subject) + '” in the next send window</span></div><div><i>2</i><span>Follow-up 2 days later</span></div><div><i>3</i><span>Another 4 days after that</span></div><div><i>4</i><span>Last one a week later</span></div>') +
-      '<p>' + (ans ? '' : 'Stops the moment they reply. ') + (can('outreach') || isOwner() ? 'Already approved, since you made the call.' : 'Waits in Outbox for Robert to approve.') + '</p></div>' +
-      '<details class="csprev"><summary>Read the first email</summary><div class="preview">' + esc(m.body) + '</div></details>';
-  } else h += '<p class="csnone">' + (blocked ? 'They’re already handled, so no emails go out.' : 'No email on file, so nothing sends. The call still lands in your Calls list.') + '</p>';
-  h += '<button class="btn flame block" data-act="cssave" type="button" style="margin-top:16px">Save call</button>';
-  return h;
-}
-ACT.cssave = async function(a){
-  a.disabled = true; var b = B(CSH.id), send = $('csSend') ? $('csSend').checked : false, o = CSH.o;
-  var r = await sb.rpc('log_call', { b: b.id, outcome: o, note: ($('csNote') || {}).value || null, send: send });
-  if (r.error) { a.disabled = false; return toast(niceErr(r.error), true); }
-  await refetchBiz([b.id]);
-  var ob = await sb.from('outbox').select('*').eq('business_id', b.id); (ob.data || []).forEach(function(r){ var x = byId(D.OUT, r.id); if (x) mapOut(r, x); else D.OUT.unshift(mapOut(r)); });
-  var x = r.data || {}, why = { off: '', no_email: ' No email on file.', no_inbox: ' No connected Gmail to send from yet.', opted_out: ' They opted out of email.', already_emailing: ' Their emails are already running.', handled: '' }[x.why] || '';
-  closeSheet('sheet');
-  var row = document.querySelector('.csrow[data-id="' + b.id + '"]'); if (row) row.classList.add('logged');
-  toast((o === 'answered' ? 'Logged. ' : 'Logged as no answer. ') + (x.emails ? (x.review ? 'Emails wait in Outbox for approval.' : o === 'answered' ? 'Your email goes out next send window.' : 'Email 1 goes out next send window.') : why.trim()));
-  delete CSD[b.id]; buildNav();
-  setTimeout(function(){ if (view === 'calls') rerender(); else if (view === 'leads') refreshLeads(); }, row ? 650 : 0);
-};
 
 /* ---------------------------------------------------------------- client onboarding ---- */
 var SVC = [
@@ -2537,8 +2552,13 @@ function leadGrowHtml(b){
 /* Today */
 function growTasks(T, work){
   if (!work) return;
+  if (isOwner()) { var pe = D.OUT.filter(function(o){ return o.variant === 'research' && o.status === 'review' && o.step === 1; }).length;
+    var td = ymd(Date.now()), rt = Object.keys(D.RES).filter(function(k){ return D.RES[k].run_day === td; }), hv = rt.filter(function(k){ return D.RES[k].hot && D.RES[k].verified; }).length;
+    if (pe || hv) T.push(task('mail', pe ? pe + ' personal email' + (pe === 1 ? '' : 's') + ' to read' : hv + ' hot lead' + (hv === 1 ? '' : 's') + ' researched', (hv ? hv + ' hot, verified lead' + (hv === 1 ? '' : 's') + ' today. ' : '') + 'Each one opens with something real about their business.', pe ? '<button class="btn sm flame" data-go="inbox" type="button">Read them</button>' : '<button class="btn sm ghost" data-act="rqtry" data-q="hot verified" type="button">See them</button>')); }
   var sh = canCall() ? mySheet().length : 0, ct = canCall() ? calledToday().length : 0;
   if (sh) T.push(task('phone', 'Cold calls: ' + sh + ' to call', ct ? ct + ' called today. Keep going.' : 'Your sheet is ready.', '<button class="btn sm flame" data-go="calls" type="button">Start calling</button>'));
+  var cbd = canCall() ? callbacksToday().length : 0;
+  if (cbd) T.push(task('phone', cbd + ' callback' + (cbd === 1 ? '' : 's') + ' due today', 'People who asked you to call back. They go to the top of your next 25.', '<button class="btn sm ghost" data-act="cgrab" type="button">Grab them</button>'));
   D.CLIENTS.filter(function(c){ return (c.st === 'onboarding' || c.st === 'building') && canSeeCli(c); }).slice(0, 3).forEach(function(c){ var P_ = onbPct(c); if (!P_.next) return;
     T.push(task('users', 'Onboarding ' + esc(cliName(c)), 'Next: ' + esc(P_.next.n) + ' · ' + P_.done + ' of ' + P_.total, '<button class="btn sm ghost" data-act="copen" data-id="' + c.id + '" type="button">Open</button>',
       '<div class="cbar mini"><i style="width:' + P_.pct + '%"></i></div>')); });
@@ -2575,6 +2595,328 @@ TABOF.calls = 'leads';
   document.addEventListener('touchend', function(){ end(false); });
   document.addEventListener('touchcancel', function(){ end(true); });
 })();
+/* ============================== calls: grab 25, call sessions, one tap logging ============================== */
+IC.mic = '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>';
+var CALL_OUT = { prospect: 'Prospect', neutral: 'Neutral', not_interested: 'Not interested', unhappy: 'Not happy to talk' };
+var OBJ = [
+  ['busy', 'Too busy', 'Totally get it. When’s a better time for a 2 minute call? I’ll put it on my calendar.'],
+  ['have', 'Already have someone', 'Love that. Mind if I send a couple ideas anyway? No pressure, you can pass them along.'],
+  ['price', 'How much?', 'Depends on what you need, most local spots start small. Easiest is a quick 15 minute sit down so I can give you a real number.'],
+  ['info', 'Send me info', 'For sure. What’s the best email? I’ll keep it short.'],
+  ['nosite', 'Don’t need a website', 'Fair. How do most new customers find you right now? Most people check Google before they ever call.'],
+  ['hassite', 'Already have a website', 'Nice. When’s the last time it brought you a customer? I can take a quick look for free.'],
+  ['later', 'Bad timing', 'No worries. When’s slower for you? I’ll call back then.']];
+
+/* polite calling hours, Central time. Keep in step with private.call_windows in the database. */
+var CALL_WHY = { food: 'Restaurants: between the lunch and dinner rush', trade: 'Trades: early morning or late afternoon', office: 'Offices: weekday business hours', shop: 'Shops: mid morning or afternoon' };
+function callGroup(cat){ cat = String(cat || '');
+  if (/(restaurant|cafe|café|coffee|\bbar\b|grill|pizza|bakery|food|diner|kitchen|bbq|barbecue|sushi|taco|catering|brew|\bpub\b|deli|ice cream|donut|seafood|po.?boy|snack|dessert|bistro|eatery|wings|burger|steak|crawfish)/i.test(cat)) return 'food';
+  if (/(plumb|roof|hvac|air condition|heating|electric|contractor|construct|landscap|lawn|tree|pest|clean|pressure|paint|fenc|pool|remodel|handyman|concrete|moving|mover|towing|auto|mechanic|repair|garage|tire|weld|septic|gutter|floor|cabinet|carpent|glass|locksmith|drywall|siding|irrigation|excavat|paving|masonry|foundation|solar|appliance|car wash|detailing|body shop)/i.test(cat)) return 'trade';
+  if (/(\blaw\b|lawyer|attorney|legal|insurance|accountant|accounting|\bcpa\b|\btax|real estate|realtor|\btitle\b|financ|\bbank|mortgage|consult|agency|marketing|architect|engineer|church|school|nonprofit|office|notary|investment|broker)/i.test(cat)) return 'office';
+  return 'shop';
+}
+function callWin(g, dow){
+  if (dow === 0) return [];
+  if (g === 'food') return [[570, 660], [840, 990]];
+  if (g === 'trade') return dow === 6 ? [[480, 660]] : [[480, 540], [930, 1080]];
+  if (g === 'office') return dow === 6 ? [] : [[540, 690], [810, 990]];
+  return dow === 6 ? [[600, 720]] : [[570, 690], [810, 1050]];
+}
+var CT_FMT = null;
+function ctNow(t){
+  try { CT_FMT = CT_FMT || new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+    var p = {}; CT_FMT.formatToParts(new Date(t)).forEach(function(x){ p[x.type] = x.value; });
+    return { dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday), m: (+p.hour % 24) * 60 + (+p.minute) };
+  } catch (e) { var d = new Date(t); return { dow: d.getDay(), m: d.getHours() * 60 + d.getMinutes() }; }
+}
+function politeOk(cat, t){ var c = ctNow(t || Date.now()); return callWin(callGroup(cat), c.dow).some(function(w){ return c.m >= w[0] && c.m < w[1]; }); }
+function politeNext(cat, t){
+  t = t || Date.now(); if (politeOk(cat, t)) return t;
+  var c = ctNow(t), g = callGroup(cat);
+  for (var d = 0; d < 9; d++) { var w = callWin(g, (c.dow + d) % 7);
+    for (var i = 0; i < w.length; i++) if (d > 0 || w[i][0] > c.m) return t + ((d * 1440 + w[i][0] - c.m) * 60000) - (t % 60000); }
+  return null;
+}
+function whenLabel(t){ var d = new Date(t), n = new Date(); var same = d.toDateString() === n.toDateString(), tom = new Date(n.getTime() + 864e5).toDateString() === d.toDateString();
+  return (same ? '' : tom ? 'tomorrow ' : d.toLocaleDateString('en-US', { weekday: 'short' }) + ' ') + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
+function shortDay(t){ return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+function nextLabel(b){
+  if (!b.nextAt) return '';
+  var d = shortDay(b.nextAt);
+  return b.nextWhy === 'callback' ? 'Call back ' + whenLabel(b.nextAt) : b.nextWhy === 'cooldown60' ? 'Resting till ' + d : b.nextWhy === 'rest' ? 'Resting till ' + d : 'Next call ' + d;
+}
+function callbacksToday(){ var e = dayStart(Date.now()) + 864e5; return D.biz.filter(function(b){ return b.nextWhy === 'callback' && b.nextAt && b.nextAt < e && !b.dnc && b.sheetBy !== ME.id && (b.calledBy === ME.id || b.assignee === ME.id || isOwner()); }); }
+function ownerFirst(b){ return b.owner && b.owner.name ? first(b.owner.name) : ''; }
+function slowPhone(p){ var d = String(p || '').replace(/\D/g, '').slice(-10); return d.length === 10 ? d.slice(0, 3) + ' ' + d.slice(3, 6) + ' ' + d.slice(6) : p; }
+
+/* ---------- my call history (for today's numbers and the streak) ---------- */
+D.CALLS = D.CALLS || [];
+async function loadCalls(){
+  var r = await sb.from('call_log').select('id,business_id,caller,at,picked_up,voicemail,outcome,answered_by').eq('caller', ME.id).gte('at', new Date(Date.now() - 62 * 864e5).toISOString()).order('at', { ascending: false }).limit(2000);
+  if (!r.error) { D.CALLS = r.data || []; CALLS_AT = Date.now(); }
+}
+var CALLS_AT = 0;
+function callStats(since){
+  var L = D.CALLS.filter(function(c){ return Date.parse(c.at) >= since; }), dials = 0;
+  dials = L.length;
+  return { dials: dials, picks: L.filter(function(c){ return c.picked_up; }).length, vms: L.filter(function(c){ return c.voicemail; }).length, pros: L.filter(function(c){ return c.outcome === 'prospect'; }).length };
+}
+function callStreak(){
+  var days = {}; D.CALLS.forEach(function(c){ days[ymd(Date.parse(c.at))] = 1; });
+  var n = 0, t = Date.now(); if (!days[ymd(t)]) t -= 864e5;
+  while (days[ymd(t)]) { n++; t -= 864e5; } return n;
+}
+
+/* ---------- calls page: grab 25, the sheet, follow-ups ---------- */
+VIEWS.calls = function(){
+  var h = '<button class="backlink" type="button" data-go="leads">' + ic('back', 2.2) + 'Leads</button><div class="uhead"><h1 class="display uh1">Cold calls</h1></div>';
+  if (!canCall()) return h + '<div class="lockmsg">' + ic('lock') + '<span>Your account can’t make calls. Ask Robert.</span></div>';
+  if (Date.now() - CALLS_AT > 6e4) loadCalls().then(function(){ if (view === 'calls') { var s = $('cstrip'); if (s) s.outerHTML = callStrip(); } });
+  h += callStrip();
+  var to = sheetOrder(mySheet());
+  if (!to.length) {
+    var nx = ['restaurant', 'plumber', 'law office', 'salon'].map(function(c){ return politeNext(c); }).filter(Boolean).sort()[0];
+    h += emptyBox(ILL.done, 'Ready when you are', 'Grab 25 businesses to call. Callbacks due today come first, then researched leads, and only ones it’s polite to call right now.' +
+      (nx && nx > Date.now() + 6e4 ? ' Next good window: ' + whenLabel(nx) + '.' : ''), '<button class="btn flame" data-act="cgrab" type="button">' + ic('phone', 2) + 'Grab 25</button>');
+  } else {
+    var ok = to.filter(function(b){ return politeOk(b.cat); }).length;
+    h += '<button class="btn flame block cstart" data-act="cstart" type="button">' + ic('phone', 2.2) + 'Start calling<small>' + to.length + ' on your list · ' + (ok ? ok + ' good to call now' : 'none good to call right now') + '</small></button>';
+    h += '<div class="lab ulab">Your list · ' + to.length + (to.length < 25 ? '<button class="lnk" data-act="cgrab" type="button">Grab more</button>' : '') + '</div><div class="cslist">' + to.map(csRow2).join('') + '</div>';
+  }
+  h += followHtml();
+  h += '<button class="btn ghost block" type="button" data-act="lfgo" data-f="calls" style="margin-top:14px">Every cold call and its emails</button>';
+  return h;
+};
+function callStrip(){
+  var s = callStats(dayStart(Date.now())), k = callStreak();
+  return '<div class="cstrip" id="cstrip">' + [['dials', s.dials, 'calls'], ['picks', s.picks, 'picked up'], ['vms', s.vms, 'voicemails'], ['pros', s.pros, 'prospects']].map(function(x){
+    return '<div><b data-count="' + x[1] + '">' + x[1] + '</b><small>' + x[2] + '</small></div>'; }).join('') + (k > 1 ? '<div class="streak"><b>' + k + '</b><small>day streak</small></div>' : '') + '</div>';
+}
+function sheetOrder(list){
+  var now = Date.now();
+  return list.slice().sort(function(a, b){
+    var ca = a.nextWhy === 'callback' ? 0 : 1, cb = b.nextWhy === 'callback' ? 0 : 1, pa = politeOk(a.cat) ? 0 : 1, pb = politeOk(b.cat) ? 0 : 1;
+    return ca - cb || pa - pb || (resRank ? resRank(b) - resRank(a) : 0) || (a.sheetAt || 0) - (b.sheetAt || 0) || a.name.localeCompare(b.name); });
+}
+function callBadges(b){
+  var x = [];
+  if (b.nextWhy === 'callback' && b.nextAt) x.push('<span class="cbadge cb">' + ic('clock', 2) + 'Call back ' + esc(whenLabel(b.nextAt)) + '</span>');
+  if (b.attempts === 1) x.push('<span class="cbadge">Try 2 of 2</span>');
+  if (b.vmAt) x.push('<span class="cbadge vm">🎙 ' + esc(shortDay(b.vmAt)) + '</span>');
+  if (b.outcome === 'prospect') x.push('<span class="cbadge pro">Prospect</span>');
+  return x.join('');
+}
+function politePill(b){
+  if (politeOk(b.cat)) return '<span class="cpill ok">Good time now</span>';
+  var n = politeNext(b.cat); return '<span class="cpill">' + (n ? 'Best ' + esc(whenLabel(n)) : 'Not today') + '</span>';
+}
+function csRow2(b, i){
+  var o = ownerFirst(b);
+  return '<button type="button" class="csrow c2" data-act="cstart" data-id="' + b.id + '" style="--i:' + Math.min(i, 14) + '"><span class="csn">' + (i + 1) + '</span><span class="t"><b>' + esc(b.name) + crestOf(b) + '</b>' +
+    '<small>' + (o ? 'Ask for ' + esc(o) : 'Owner unknown') + ' · ' + esc([b.cat, b.town].filter(Boolean).join(' · ')) + '</small><span class="cbads">' + callBadges(b) + politePill(b) + '</span></span>' + ic('chev', 2) + '</button>';
+}
+function followHtml(){
+  var mine = function(b){ return isOwner() || b.calledBy === ME.id || b.assignee === ME.id; };
+  var G = [
+    ['Callbacks', function(b){ return b.nextWhy === 'callback' && !b.dnc && b.sheetBy !== ME.id; }],
+    ['Prospects', function(b){ return b.outcome === 'prospect' && !b.dnc && b.status !== 'client'; }],
+    ['Warming up', function(b){ return b.nextWhy === 'warm' && b.outcome !== 'prospect' && !b.dnc; }],
+    ['Resting 60 days', function(b){ return b.nextWhy === 'cooldown60' && b.nextAt > Date.now(); }],
+    ['Resting 6 months', function(b){ return b.nextWhy === 'rest' && b.nextAt > Date.now(); }],
+    ['Don’t call', function(b){ return b.dnc; }]];
+  var h = '';
+  G.forEach(function(g){
+    var L = D.biz.filter(function(b){ return b.lead === 'local' && mine(b) && g[1](b); }).sort(function(a, b){ return (a.nextAt || 9e15) - (b.nextAt || 9e15); });
+    if (!L.length) return;
+    h += '<details class="cfu"' + (g[0] === 'Callbacks' || g[0] === 'Prospects' ? ' open' : '') + '><summary><b>' + g[0] + '</b><span>' + L.length + '</span></summary><div class="cfl">' +
+      L.slice(0, 40).map(function(b){ return '<button type="button" class="cfr" data-act="biz" data-id="' + b.id + '"><span class="t"><b>' + esc(b.name) + '</b><small>' +
+        esc([b.outcome ? CALL_OUT[b.outcome] : '', b.nextAt && !b.dnc ? nextLabel(b) : '', b.vmAt ? 'voicemail ' + shortDay(b.vmAt) : ''].filter(Boolean).join(' · ')) + '</small></span>' + ic('chev', 2) + '</button>'; }).join('') +
+      (L.length > 40 ? '<p class="faint small">And ' + (L.length - 40) + ' more.</p>' : '') + '</div></details>';
+  });
+  return h ? '<div class="lab ulab">Follow-ups</div>' + h : '';
+}
+ACT.cgrab = async function(a){
+  if (a) a.disabled = true;
+  var r = await sb.rpc('grab_calls', { n: 25 });
+  if (a) a.disabled = false;
+  if (r.error) return toast(niceErr(r.error), true);
+  var got = await sb.from('businesses').select(LIGHT).eq('call_sheet_by', ME.id).limit(60);
+  (got.data || []).forEach(upsertBiz);
+  var x = r.data || {};
+  if (!x.count) toast(x.next_window ? 'Nobody’s polite to call right now. Next good window: ' + whenLabel(Date.parse(x.next_window)) : 'Nobody left to call right now', true);
+  else toast(x.added ? x.added + ' added. ' + x.count + ' on your list.' : 'Your list is full: ' + x.count + ' to call.');
+  buildNav(); if (view === 'calls') rerender(); else go('calls');
+};
+
+/* ---------- the session: one lead at a time ---------- */
+var CS = null;
+function csNew(id){
+  var ids = sheetOrder(mySheet()).map(function(b){ return b.id; });
+  CS = { ids: ids, i: Math.max(0, id ? ids.indexOf(id) : 0), start: Date.now(), n: { dials: 0, picks: 0, vms: 0, pros: 0, bad: 0 }, done: 0 };
+  csReset();
+}
+function csReset(){ CS.step = 'brief'; CS.dialAt = 0; CS.picked = false; CS.who = null; CS.out = null; CS.obj = []; CS.cb = null; CS.book = null; CS.dnc = false; CS.owner = ''; CS.tries = 0; }
+function csLead(){ return CS && CS.ids[CS.i] ? B(CS.ids[CS.i]) : null; }
+ACT.cstart = function(a){ var id = a && a.getAttribute('data-id'); csNew(id); if (!CS.ids.length) return toast('Grab some leads first', true); go('dial'); };
+TABOF.dial = 'leads';
+VIEWS.dial = function(){
+  if (!CS) csNew();
+  var b = csLead();
+  if (!b) return csSummary();
+  var h = '<div class="dtop"><button class="backlink" type="button" data-act="cend">' + ic('x', 2.2) + 'End</button><span class="dpos">' + (CS.i + 1) + ' of ' + CS.ids.length + '</span><button class="lnk" data-act="cskip" type="button">Skip</button></div>' +
+    '<div class="dbar"><i style="width:' + Math.round(CS.i / Math.max(1, CS.ids.length) * 100) + '%"></i></div>';
+  h += '<div class="dcard" data-id="' + b.id + '">' + briefHtml(b) + '</div>';
+  h += '<div class="dact" id="dact">' + stepHtml(b) + '</div>';
+  return h;
+};
+function briefHtml(b){
+  var r = resOf(b), o = ownerFirst(b), me = first(ME.name) || 'me', L = [], sg = (r && r.signals) || {};
+  var h = '<div class="dname"><h2>' + esc(b.name) + crestOf(b, 1) + '</h2><small>' + esc([b.cat, b.town].filter(Boolean).join(' · ')) + '</small><div class="cbads">' + callBadges(b) + politePill(b) + '</div></div>';
+  h += '<div class="downer' + (o ? '' : ' warn') + '">' + ic('users', 2) + (o ? '<span>Ask for <b>' + esc(b.owner.name) + '</b>' + (b.owner.src ? ' <small>(' + esc(b.owner.src) + ')</small>' : '') + '</span>' : '<span><b>Owner unknown.</b> Ask who the owner is and when they’re in.</span>') + '</div>';
+  if (r && r.summary) L.push(esc(r.summary));
+  if (r && r.since) L.push('Open since ' + esc(r.since));
+  if (sg.google_rating != null) L.push(Number(sg.google_rating).toFixed(1) + '★ on Google' + (sg.google_reviews ? ' from ' + fmtN(sg.google_reviews) + ' reviews' : ''));
+  if (sg.health_why) L.push(esc(sg.health_why));
+  if (sg.press) L.push('In the news: ' + esc(sg.press));
+  (r && Array.isArray(r.gaps) ? r.gaps.slice(0, 1) : []).forEach(function(g){ L.push('Gap: ' + esc(g)); });
+  if (!r) { L.push(b.ws === 'none' ? 'No website we could find' : 'Website: ' + esc(wsShort(b))); if (b.email) L.push('Email on file'); }
+  var hooks = r && Array.isArray(r.hooks) ? r.hooks.slice(0, 2) : [];
+  h += '<ul class="dfacts">' + L.map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul>';
+  if (hooks.length) h += '<div class="lab">Talk about</div><ul class="dfacts hooks">' + hooks.map(function(k){ return '<li>' + esc(k.t || k) + '</li>'; }).join('') + '</ul>';
+  h += '<div class="dopen"><div class="lab">Opener</div><p>“Hey, is this ' + esc(o || 'the owner') + '? This is ' + esc(me) + ', I’m a local web designer here in ' + esc(b.town || 'the Northshore') + '. ' +
+    (b.ws === 'none' ? 'I noticed ' + esc(b.name) + ' doesn’t have a website yet and had a couple ideas.' : 'I had a couple ideas for how people find ' + esc(b.name) + ' online.') + '”</p></div>';
+  var t = touches(b); if (t) h += '<div class="dtouch">' + ic('clock', 2) + '<span>' + t + '</span></div>';
+  h += '<button class="lnk dobj" data-act="cobjs" type="button">' + ic('reply', 2) + 'If they say…</button>';
+  return h;
+}
+function touches(b){
+  var x = [], sent = D.OUT.filter(function(o){ return o.biz === b.id && o.status === 'sent'; }).length;
+  if (sent) x.push(sent + ' email' + (sent === 1 ? '' : 's') + ' sent');
+  if (b.calledAt) x.push('last call ' + shortDay(b.calledAt) + (b.call === 'answered' ? ' (' + (CALL_OUT[b.outcome] || 'talked') + ')' : ' (no answer)'));
+  if (b.vmAt) x.push('voicemail ' + shortDay(b.vmAt));
+  if (b.callNote) x.push('note: “' + esc(b.callNote) + '”');
+  return x.length ? 'Before: ' + esc(x.join(' · ')).replace(/&amp;ldquo;|&amp;rdquo;/g, '') : '';
+}
+function vmHtml(b){
+  var o = ownerFirst(b), ph = ME.phone;
+  return '<div class="vmcard"><div class="lab">' + ic('mic', 2) + 'Voicemail script</div><p>“Hey, this is <b>' + esc(first(ME.name) || 'me') + '</b>. I was just looking for <b>' + esc(o || 'the owner') +
+    '</b>, so whenever you get a chance call me back' + (ph ? ' at <b>' + esc(slowPhone(ph)) + '</b>' : '') + '.”</p>' +
+    (o ? '' : '<small class="warn">No owner name on file yet. Ask for it next time someone picks up.</small>') +
+    (ph ? '' : '<div class="vmph"><input class="txt" id="cmyPhone" type="tel" inputmode="tel" placeholder="Your phone number" autocomplete="tel"><button class="btn sm ghost" data-act="cphone" type="button">Save</button></div><small>Add your number so the script reads it out.</small>') + '</div>';
+}
+function qBtns(q, opts){ return '<div class="dq"><b>' + q + '</b><div class="dqb' + (opts.length > 2 ? ' many' : '') + '">' + opts.map(function(o){ return '<button type="button" class="btn ' + (o[2] || 'ghost') + '" data-act="' + o[0] + '"' + (o[3] ? ' data-v="' + o[3] + '"' : '') + '>' + o[1] + '</button>'; }).join('') + '</div></div>'; }
+function badRow(){ return '<div class="dbad"><small>Problem with this lead?</small>' + [['wrong', 'Wrong number'], ['disconnected', 'Disconnected'], ['closed', 'Closed'], ['has_site', 'Has a website']].map(function(x){ return '<button type="button" class="chip" data-act="cbad" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'; }
+function dialBtn(b, label, n){
+  if (!politeOk(b.cat)) { var nx = politeNext(b.cat); return '<div class="dlock">' + ic('lock', 2) + '<span><b>Not a polite time to call.</b> ' + esc(CALL_WHY[callGroup(b.cat)]) + '. ' + (nx ? 'Best ' + esc(whenLabel(nx)) + '.' : '') + '</span></div>'; }
+  return '<a class="btn flame block dcall" href="' + esc(telOf(b)) + '" data-act="cdial" data-n="' + (n || 1) + '">' + ic('phone', 2.4) + label + '</a>';
+}
+function stepHtml(b){
+  var s = CS.step;
+  if (s === 'brief') return (b.attempts === 1 ? '<div class="dnote">Second try. If it goes to voicemail, read this.</div>' : '') + dialBtn(b, 'Call ' + esc(b.phone), 1) + (b.attempts === 1 ? vmHtml(b) : '') + '<div class="dsmall"><button class="lnk" data-act="clogno" type="button">Already called? Log it</button></div>';
+  if (s === 'picked') return qBtns('Did they pick up?', [['cyes', 'Yes', 'flame'], ['cno', 'No']]) + badRow();
+  if (s === 'redial') return '<div class="dnote">No answer. Call right back, people often pick up the second time.</div>' + dialBtn(b, 'Call again now', 2) + vmHtml(b) + '<div class="dsmall"><button class="lnk" data-act="cskip" type="button">Skip for now</button></div>';
+  if (s === 'picked2') return qBtns('Pick up this time?', [['cyes', 'Yes', 'flame'], ['cno2', 'No']]) + vmHtml(b) + badRow();
+  if (s === 'vmq') return qBtns('Did you leave a voicemail?', [['cvm', 'Yes', 'flame', '1'], ['cvmno', 'No']]) + vmHtml(b);
+  if (s === 'vmretry') return '<div class="dnote">Call once more and leave this voicemail.</div>' + vmHtml(b) + dialBtn(b, 'Call to leave a voicemail', 3);
+  if (s === 'vmq2') return qBtns('Voicemail left?', [['cvm', 'Yes', 'flame', '1'], ['cvm', 'Couldn’t, move on', 'ghost', '0']]);
+  if (s === 'who') return qBtns('Who answered?', [['cwho', 'Owner', 'flame', 'owner'], ['cwho', 'Staff', 'ghost', 'staff']]) + badRow();
+  if (s === 'staff') return '<div class="dq"><b>Get the owner’s name and when they’re in</b><input class="txt" id="cOwner" placeholder="Owner’s name" value="' + esc(b.owner ? b.owner.name : '') + '" autocomplete="off"></div>' +
+    cbChips('When should we call back?') + '<button class="btn flame block" data-act="csave" type="button" style="margin-top:12px">Save</button><div class="dsmall"><button class="lnk" data-act="cwho" data-v="owner" type="button">The owner got on after all</button></div>';
+  if (s === 'mood') return qBtns('How did it go?', [['cmood', 'Prospect', 'flame', 'prospect'], ['cmood', 'Neutral', 'ghost', 'neutral'], ['cmood', 'Not interested', 'ghost', 'not_interested'], ['cmood', 'Not happy to talk', 'ghost', 'unhappy']]) +
+    '<div class="dsmall"><button class="lnk danger" data-act="cdnc" type="button">They asked us not to call again</button></div>' + badRow();
+  if (s === 'wrap') return wrapHtml(b);
+  return '';
+}
+function cbChips(q){
+  var opts = [['', 'No callback'], ['today', 'Later today'], ['am', 'Tomorrow morning'], ['pm', 'Tomorrow afternoon'], ['3d', 'In 3 days'], ['wk', 'Next week']];
+  return '<div class="dq"><b>' + q + '</b><div class="chips wrap">' + opts.map(function(o){ return '<button type="button" class="chip' + ((CS.cbKey || '') === o[0] ? ' on' : '') + '" data-act="ccb" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') +
+    '</div><input class="txt cdate" id="cbPick" type="datetime-local" aria-label="Pick a day and time" value=""></div>';
+}
+function wrapHtml(b){
+  var pro = CS.out === 'prospect';
+  var h = '<div class="dq"><b>What did they say?</b><small>Optional. Tap any that came up.</small><div class="chips wrap">' + OBJ.map(function(o){ return '<button type="button" class="chip' + (CS.obj.indexOf(o[0]) >= 0 ? ' on' : '') + '" data-act="cobj" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+    (CS.obj.length ? '<div class="objans">' + CS.obj.map(function(k){ var o = OBJ.filter(function(x){ return x[0] === k; })[0]; return '<p><b>' + o[1] + '</b> ' + o[2] + '</p>'; }).join('') + '</div>' : '') + '</div>';
+  if (CS.obj.indexOf('info') >= 0 && !b.email) h += '<div class="dq"><b>Their email</b><input class="txt" id="cEmail" type="email" inputmode="email" placeholder="name@business.com" autocomplete="off"></div>';
+  if (pro) h += '<div class="dq"><b>Book it now?</b><div class="chips wrap">' + [['', 'Not yet'], ['sales_call', 'Meeting'], ['photoshoot', 'Photoshoot']].map(function(o){ return '<button type="button" class="chip' + ((CS.book ? CS.book.kind : '') === o[0] ? ' on' : '') + '" data-act="cbook" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+    (CS.book ? '<input class="txt cdate" id="cBookAt" type="datetime-local" aria-label="When" value="' + esc(CS.book.at || '') + '">' : '') + '</div>';
+  h += cbChips(pro ? 'Call them back?' : 'Call back?');
+  h += '<button class="btn flame block" data-act="csave" type="button" style="margin-top:14px">Save and next</button>';
+  return h;
+}
+function paint(){ var b = csLead(), d = $('dact'); if (!b || !d) return rerender(); d.innerHTML = stepHtml(b); d.classList.remove('in'); void d.offsetWidth; d.classList.add('in'); }
+ACT.cdial = function(a){ CS.dialAt = Date.now(); CS.tries++; CS.n.dials++; var n = +a.getAttribute('data-n'); setTimeout(function(){ CS.step = n === 1 ? 'picked' : n === 2 ? 'picked2' : 'vmq2'; paint(); }, 400); };
+ACT.clogno = function(){ CS.n.dials++; CS.tries++; CS.step = 'picked'; paint(); };
+ACT.cyes = function(){ CS.picked = true; CS.n.picks++; CS.step = 'who'; paint(); };
+ACT.cno = async function(a){
+  var b = csLead(); a.disabled = true;
+  if (b.attempts >= 1) { CS.step = 'vmq'; return paint(); }
+  var r = await save({ picked: false }); if (!r) return;
+  if (r.next === 'redial') { b.attempts = 1; CS.step = 'redial'; paint(); } else next();
+};
+ACT.cno2 = function(){ CS.step = 'vmq'; paint(); };
+ACT.cvmno = function(){ CS.step = 'vmretry'; paint(); };
+ACT.cvm = async function(a){ var v = a.getAttribute('data-v') === '1'; a.disabled = true; var r = await save({ picked: false, voicemail: v }); if (r) { if (v) CS.n.vms++; next(); } };
+ACT.cwho = function(a){ CS.who = a.getAttribute('data-v'); CS.step = CS.who === 'staff' ? 'staff' : 'mood'; paint(); };
+ACT.cmood = function(a){ CS.out = a.getAttribute('data-v'); CS.step = 'wrap'; paint(); };
+ACT.cobj = function(a){ var k = a.getAttribute('data-v'), i = CS.obj.indexOf(k); if (i >= 0) CS.obj.splice(i, 1); else CS.obj.push(k); keepInputs(paint); };
+ACT.cbook = function(a){ var k = a.getAttribute('data-v'); CS.book = k ? { kind: k, at: CS.book && CS.book.at || '' } : null; keepInputs(paint); };
+ACT.ccb = function(a){ CS.cbKey = a.getAttribute('data-v'); var p = $('cbPick'); if (p) p.value = ''; each(document.querySelectorAll('[data-act="ccb"]'), function(x){ x.classList.toggle('on', x === a); }); };
+function keepInputs(fn){ var keep = {}; ['cOwner', 'cEmail', 'cBookAt', 'cbPick'].forEach(function(k){ var e = $(k); if (e) keep[k] = e.value; }); if (keep.cBookAt && CS.book) CS.book.at = keep.cBookAt; fn(); Object.keys(keep).forEach(function(k){ var e = $(k); if (e && keep[k]) e.value = keep[k]; }); }
+function cbTime(){
+  var p = $('cbPick'); if (p && p.value) return new Date(p.value).toISOString();
+  var k = CS.cbKey || '', d = new Date(), at = function(days, h, m){ var x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h, m || 0); return x.toISOString(); };
+  if (k === 'today') return new Date(Date.now() + 3 * 36e5).toISOString();
+  if (k === 'am') return at(1, 9, 30); if (k === 'pm') return at(1, 14, 30); if (k === '3d') return at(3, 10, 0); if (k === 'wk') return at(7, 10, 0);
+  return null;
+}
+ACT.cdnc = async function(a){ a.disabled = true; CS.dnc = true; var r = await save({ picked: true, who: CS.who || 'owner', outcome: 'unhappy', dnc: true }); if (r) next(); };
+ACT.cbad = async function(a){ a.disabled = true; var r = await save({ picked: CS.picked, bad: a.getAttribute('data-v') }); if (r) { CS.n.bad++; toast({ wrong: 'Wrong number noted. Research will look for the right one.', disconnected: 'Disconnected number noted. Research will look for a new one.', closed: 'Marked closed. It’s off every list.', has_site: 'Noted. We’ll check their website again.' }[a.getAttribute('data-v')]); next(); } };
+ACT.csave = async function(a){
+  var b = csLead(); a.disabled = true;
+  var p = { picked: true, who: CS.who, outcome: CS.who === 'staff' ? null : CS.out, objections: CS.obj, callback_at: cbTime() };
+  var on = $('cOwner'); if (on && on.value.trim()) p.owner_name = on.value.trim();
+  var em = $('cEmail'); if (em && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(em.value.trim())) { await saveBiz(b, { email: em.value.trim().toLowerCase(), email_source: 'Cold call' }); }
+  if (CS.book) {
+    var w = $('cBookAt'), at = w && w.value ? new Date(w.value) : null;
+    if (!at || isNaN(at)) { a.disabled = false; return toast('Pick a day and time for the ' + (CS.book.kind === 'photoshoot' ? 'photoshoot' : 'meeting'), true); }
+    var k = await sb.from('bookings').insert({ business_id: b.id, kind: CS.book.kind, starts_at: at.toISOString(), minutes: CS.book.kind === 'photoshoot' ? 90 : 30, assignee: ME.id, notes: 'Booked on a cold call', created_by: ME.id }).select().single();
+    if (k.error) { a.disabled = false; return toast(niceErr(k.error), true); }
+    p.booked = true;
+  }
+  var r = await save(p); if (!r) { a.disabled = false; return; }
+  if (CS.out === 'prospect') { CS.n.pros++; var firstToday = !D.CALLS.some(function(c){ return c.outcome === 'prospect' && Date.parse(c.at) >= dayStart(Date.now()) && c.business_id !== b.id; }); if (firstToday) celebrate(); }
+  next();
+};
+async function save(p){
+  var b = csLead(); p.b = b.id; if (CS.dialAt) p.secs = Math.round((Date.now() - CS.dialAt) / 1000);
+  var r = await sb.rpc('call_log_save', { p: p });
+  if (r.error) { toast(niceErr(r.error), true); paint(); return null; }
+  D.CALLS.unshift({ business_id: b.id, caller: ME.id, at: new Date().toISOString(), picked_up: !!p.picked, voicemail: p.voicemail || null, outcome: p.outcome || null });
+  await refetchBiz([b.id]);
+  var ob = await sb.from('outbox').select('*').eq('business_id', b.id); (ob.data || []).forEach(function(x){ var o = byId(D.OUT, x.id); if (o) mapOut(x, o); else D.OUT.unshift(mapOut(x)); });
+  var x = r.data || {};
+  if (x.next === 'done' && !p.bad) toast(x.emails ? 'Saved. ' + (x.review ? x.emails + ' follow-up email' + (x.emails === 1 ? '' : 's') + ' wait in Outbox.' : 'Follow-up emails are set.') : x.next_why === 'callback' ? 'Saved. Callback ' + whenLabel(Date.parse(x.next_at)) + '.' : 'Saved.');
+  return x;
+}
+function next(){ CS.done++; CS.i++; while (CS.i < CS.ids.length && (!B(CS.ids[CS.i]) || B(CS.ids[CS.i]).sheetBy !== ME.id)) CS.i++; csReset(); buildNav(); rerender(); window.scrollTo(0, 0); }
+ACT.cskip = function(){ CS.i++; csReset(); rerender(); window.scrollTo(0, 0); };
+ACT.cend = function(){ CS.i = CS.ids.length; rerender(); };
+ACT.cphone = async function(){ var v = ($('cmyPhone') || {}).value || ''; if (String(v).replace(/\D/g, '').length < 10) return toast('That number looks short', true);
+  var r = await sb.rpc('set_my_phone', { p: v }); if (r.error) return toast(niceErr(r.error), true); ME.phone = v; toast('Saved. Your number is in the script.'); paint(); };
+ACT.cobjs = function(){ openSheet('<div class="eyebrow">During the call</div><h2>If they say…</h2><div class="objlist">' + OBJ.map(function(o){ return '<div class="ucard"><b>' + o[1] + '</b><p>' + o[2] + '</p></div>'; }).join('') + '</div>', 'sheet'); };
+function celebrate(){
+  var w = document.createElement('div'); w.className = 'cwin'; w.setAttribute('role', 'status');
+  w.innerHTML = '<div class="burst" aria-hidden="true">' + new Array(13).join('<i></i>') + '</div><b>First prospect of the day</b><small>Keep it rolling.</small>';
+  document.body.appendChild(w); setTimeout(function(){ w.classList.add('bye'); }, 2200); setTimeout(function(){ w.remove(); }, 2700);
+}
+function csSummary(){
+  var m = Math.max(1, Math.round((Date.now() - CS.start) / 6e4)), n = CS.n;
+  return '<div class="csum"><div class="eyebrow">Session done</div><h1 class="display uh1">' + (n.pros ? n.pros + ' prospect' + (n.pros === 1 ? '' : 's') : 'Nice work') + '</h1>' +
+    '<div class="cstrip big">' + [[n.dials, 'calls'], [n.picks, 'picked up'], [n.vms, 'voicemails'], [n.pros, 'prospects']].map(function(x){ return '<div><b data-count="' + x[0] + '">' + x[0] + '</b><small>' + x[1] + '</small></div>'; }).join('') + '</div>' +
+    '<p class="faint">' + m + ' minute' + (m === 1 ? '' : 's') + (callStreak() > 1 ? ' · ' + callStreak() + ' day streak' : '') + '</p>' +
+    (mySheet().length ? '<button class="btn flame block" data-act="cstart" type="button">Keep going · ' + mySheet().length + ' left</button>' : '<button class="btn flame block" data-act="cgrab" type="button">Grab 25 more</button>') +
+    '<button class="btn ghost block" data-go="calls" type="button" style="margin-top:10px">Back to calls</button></div>';
+}
 ;(function(){
 
 /* ============================== Liftopedia: cinematic episodes ==============================
@@ -3035,9 +3377,9 @@ function nextEp(p){ return EPS.filter(function(e){ return !epDone(p, e.id); })[0
 
 /* ---------- home: the season ---------- */
 function thumb(e, cls){ return '<div class="lvthumb ' + (cls || '') + '">' + e.poster().replace('class="lv-svg"', 'class="lv-svg still"') + '</div>'; }
-VIEWS.learn = function(){
+function lvHome(){
   var p = lpProg(), n = EPS.filter(function(e){ return epDone(p, e.id); }).length, nx = nextEp(p) || EPS[0], idx = EPS.indexOf(nx);
-  var h = '<div class="lvhead"><div class="eyebrow">Liftopedia</div><h1 class="display uh1">Learn the job</h1><p>' + EPS.length + ' short episodes. Watch, tap, drag.</p></div>';
+  var h = '<div class="lvhead"><div class="eyebrow">Liftopedia</div><h1 class="display uh1">Episodes</h1><p>' + EPS.length + ' short episodes. Watch, tap, drag.</p></div>';
   h += '<button type="button" class="lvhero" data-act="lvplay" data-id="' + nx.id + '">' + thumb(nx, 'big') + '<span class="sh"></span><span class="tx"><small>Episode ' + pad2(idx + 1) + ' · ' + esc(nx.biz) + '</small><b>' + esc(nx.title) + '</b><em>' + esc(nx.hook) + '</em>' +
     '<span class="btn flame lvplaybtn">' + ic('play', 2.2) + (p.at && p.at[nx.id] ? 'Keep watching' : n === EPS.length ? 'Watch again' : 'Play') + '</span></span></button>';
   h += '<div class="lvprog"><span>' + n + ' of ' + EPS.length + ' watched</span><i><b style="width:' + Math.round(n / EPS.length * 100) + '%"></b></i></div>';
@@ -3207,5 +3549,233 @@ function lvEnd(ep){
 /* the Learn tab sits between Calendar and Me */
 (function(){ var at = 0; NAV.forEach(function(n, i){ if (n.v === 'calendar') at = i + 1; }); NAV.splice(at, 0, { v: 'learn', label: 'Learn', ic: 'learn' }); })();
 
+function lvCard(id){ var p = lpProg(), n = EPS.filter(function(e){ return epDone(p, e.id); }).length, e = id ? EPS.filter(function(x){ return x.id === id; })[0] : (nextEp(p) || EPS[0]); if (!e) return ''; var idx = EPS.indexOf(e);
+  return '<button type="button" class="lvhero" data-act="lvplay" data-id="' + e.id + '">' + thumb(e, 'big') + '<span class="sh"></span><span class="tx"><small>Episode ' + pad2(idx + 1) + ' · ' + esc(e.biz) + '</small><b>' + esc(e.title) + '</b><em>' + esc(e.hook) + '</em>' +
+    '<span class="btn flame lvplaybtn">' + ic('play', 2.2) + (p.at && p.at[e.id] ? 'Keep watching' : epDone(p, e.id) ? 'Watch again' : 'Play') + '</span></span></button>'; }
+function lvStats(){ var p = lpProg(); return { done: EPS.filter(function(e){ return epDone(p, e.id); }).length, total: EPS.length }; }
+window.lvHome = lvHome; window.lvCard = lvCard; window.lvStats = lvStats;
 window.lvOpen = lvOpen; window.lvClose = lvClose; window.lpProg = lpProg; window.lvS = function(){ return LV; };
+})();
+;(function(){
+/* ============================== Liftopedia: learn how LLW helps ==============================
+   Civilopedia-style: categories, entries with a big picture, "think of it like", quick facts and links,
+   plus short picture courses with a tiny quiz. Kid-simple words. It explains WHY, never HOW we do the work. */
+var A_ = { o: '#FF6600', e: '#FF8A3D', w: '#FFFFFF', d: '#2A2420', t: 'rgba(255,102,0,.18)', g: 'rgba(255,255,255,.16)' };
+var ART = {
+  book: '<path d="M60 26c-12-8-28-9-42-4v52c14-5 30-4 42 4 12-8 28-9 42-4V22c-14-5-30-4-42 4z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path d="M60 26v52" stroke="#fff" stroke-width="2.4"/><path class="pg" d="M60 26c10-6 22-7 34-4v48c-12-3-24-2-34 4z" fill="#FF6600"/><path d="M26 36h22M26 44h22M26 52h16" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".7"/><g class="spk" fill="#FF8A3D"><path d="M98 10l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M14 12l1.5 3.5L19 17l-3.5 1.5L14 22l-1.5-3.5L9 17l3.5-1.5z"/></g>',
+  shop: '<path d="M16 82h88" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".5"/><rect x="22" y="34" width="76" height="48" rx="4" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M18 34h84l-7-16H25z" fill="#FF6600"/><path d="M40 18l-3 16M60 18v16M80 18l3 16" stroke="#fff" stroke-width="3" opacity=".85"/><rect x="51" y="54" width="18" height="28" rx="2" fill="#FF8A3D"/><circle cx="65" cy="69" r="1.6" fill="#0B0A09"/><rect x="28" y="44" width="16" height="14" rx="2" fill="rgba(255,255,255,.16)" stroke="#fff" stroke-width="1.8"/><rect x="76" y="44" width="16" height="14" rx="2" fill="rgba(255,255,255,.16)" stroke="#fff" stroke-width="1.8"/><rect x="51" y="41" width="18" height="8" rx="2" fill="#fff"/><path d="M54 45h12" stroke="#FF6600" stroke-width="2" stroke-linecap="round"/>',
+  site: '<rect x="14" y="12" width="92" height="66" rx="8" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M14 26h92" stroke="#fff" stroke-width="2.4"/><circle cx="22" cy="19" r="2" fill="#FF6600"/><circle cx="29" cy="19" r="2" fill="#fff"/><rect class="pulse" x="22" y="33" width="76" height="18" rx="4" fill="#FF6600"/><path d="M28 40h30M28 45h20" stroke="#0B0A09" stroke-width="2.4" stroke-linecap="round"/><rect x="22" y="56" width="22" height="15" rx="3" fill="rgba(255,255,255,.18)"/><rect x="49" y="56" width="22" height="15" rx="3" fill="rgba(255,255,255,.18)"/><rect x="76" y="56" width="22" height="15" rx="3" fill="rgba(255,255,255,.18)"/>',
+  spiff: '<rect x="14" y="14" width="64" height="50" rx="6" fill="#2A2420" stroke="#fff" stroke-width="2" opacity=".45"/><path d="M14 25h64" stroke="#fff" stroke-width="2" opacity=".45"/><path d="M22 34h30M22 41h40M22 48h24" stroke="#fff" stroke-width="2" opacity=".35" stroke-linecap="round"/><rect x="44" y="28" width="64" height="52" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M44 40h64" stroke="#fff" stroke-width="2.4"/><rect x="51" y="46" width="50" height="14" rx="3" fill="#FF6600"/><rect x="51" y="64" width="23" height="10" rx="2" fill="rgba(255,255,255,.2)"/><rect x="78" y="64" width="23" height="10" rx="2" fill="rgba(255,255,255,.2)"/><g class="spk" fill="#FF8A3D"><path d="M106 18l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M38 70l1.5 3.5 3.5 1.5-3.5 1.5L38 80l-1.5-3.5L33 75l3.5-1.5z"/></g>',
+  peek: '<rect x="20" y="20" width="80" height="56" rx="8" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M20 32h80" stroke="#fff" stroke-width="2.4"/><rect x="28" y="40" width="64" height="14" rx="3" fill="#FF6600"/><path d="M28 62h40M28 68h26" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".6"/><g class="float"><circle cx="86" cy="62" r="13" fill="#0B0A09" stroke="#FF8A3D" stroke-width="3"/><path d="M95 71l10 10" stroke="#FF8A3D" stroke-width="4" stroke-linecap="round"/><path d="M80 62q6-6 12 0q-6 6-12 0z" fill="#fff"/><circle cx="86" cy="62" r="2" fill="#0B0A09"/></g>',
+  address: '<rect x="57" y="34" width="6" height="50" rx="2" fill="#fff"/><path d="M20 20h66l12 10-12 10H20z" fill="#FF6600"/><text x="54" y="34" font-size="12" font-weight="700" fill="#0B0A09" text-anchor="middle" font-family="Sora,sans-serif">www.</text><path d="M78 56h22l-6 6 6 6H78z" fill="#fff"/><path d="M44 84h32" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".5"/>',
+  host: '<path class="float" d="M30 52a14 14 0 0 1 4-27 20 20 0 0 1 38-4 16 16 0 0 1 18 31z" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="2.2"/><path d="M44 60l16-14 16 14v22H44z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><rect class="glow" x="54" y="64" width="12" height="10" rx="1.5" fill="#FF8A3D"/><path d="M92 54l-8 14h7l-4 12 11-16h-7l4-10z" fill="#FF6600"/>',
+  addons: '<rect x="12" y="20" width="62" height="52" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M12 31h62" stroke="#fff" stroke-width="2.4"/><path d="M20 40h30M20 47h40M20 54h22" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".55"/><g class="pop1"><rect x="80" y="12" width="26" height="22" rx="5" fill="#FF6600"/><circle cx="87" cy="20" r="3" fill="#0B0A09"/><path d="M82 32l7-6 5 4 4-3 8 5" stroke="#0B0A09" stroke-width="2" fill="none"/></g><g class="pop2"><rect x="80" y="38" width="26" height="20" rx="5" fill="#fff"/><path d="M85 45h16M85 51h10" stroke="#0B0A09" stroke-width="2.2" stroke-linecap="round"/></g><g class="pop3"><rect x="80" y="62" width="26" height="22" rx="5" fill="#FF8A3D"/><path d="M80 69h26" stroke="#0B0A09" stroke-width="2"/><path d="M88 76l3 3 6-6" stroke="#0B0A09" stroke-width="2.2" fill="none" stroke-linecap="round"/></g>',
+  camera: '<rect x="18" y="30" width="84" height="50" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M40 30l6-10h28l6 10" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><circle cx="60" cy="55" r="17" fill="#0B0A09" stroke="#fff" stroke-width="2.4"/><circle cx="60" cy="55" r="9" fill="#FF6600"/><circle cx="56" cy="51" r="3" fill="#fff" opacity=".8"/><rect x="86" y="37" width="9" height="6" rx="2" fill="#FF8A3D"/><g class="flash" stroke="#FF8A3D" stroke-width="2.6" stroke-linecap="round"><path d="M104 18l6-6M108 28h8M96 12V4"/></g>',
+  video: '<rect x="36" y="8" width="48" height="76" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><rect x="41" y="17" width="38" height="56" rx="4" fill="#FF6600"/><path class="pulse" d="M54 36v20l17-10z" fill="#fff"/><g fill="#fff" opacity=".85"><rect x="6" y="28" width="22" height="36" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M10 34h4M10 42h4M10 50h4M10 58h4"/></g><g class="spk" fill="#FF8A3D"><path d="M100 22l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>',
+  social: '<rect x="38" y="10" width="44" height="74" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><rect x="43" y="19" width="34" height="34" rx="4" fill="rgba(255,255,255,.16)"/><circle cx="54" cy="30" r="5" fill="#FF8A3D"/><path d="M43 50l10-8 8 6 6-4 10 6" stroke="#fff" stroke-width="2" fill="none"/><path d="M45 60h20M45 66h28" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".6"/><g class="hearts" fill="#FF6600"><path class="h1" d="M94 40c-4-6-12-2-8 4l8 8 8-8c4-6-4-10-8-4z"/><path class="h2" d="M24 30c-3-4-9-1-6 3l6 6 6-6c3-4-3-7-6-3z"/><path class="h3" d="M100 18c-2.5-3.5-7.5-1-5 2.5l5 5 5-5c2.5-3.5-2.5-6-5-2.5z"/></g>',
+  google: '<path d="M10 30l30-10 40 10 30-10v52l-30 10-40-10-30 10z" fill="#2A2420" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M40 20v52M80 30v52" stroke="#fff" stroke-width="1.6" opacity=".4"/><path d="M14 50q24-10 44 4t48-6" stroke="#FF8A3D" stroke-width="2" fill="none" opacity=".6" stroke-dasharray="3 4"/><g class="bounce"><path d="M60 64s-16-16-16-27a16 16 0 0 1 32 0c0 11-16 27-16 27z" fill="#FF6600"/><circle cx="60" cy="37" r="6.5" fill="#fff"/></g>',
+  stars: '<path d="M22 16h76a8 8 0 0 1 8 8v20a8 8 0 0 1-8 8H58l-10 10V52H22a8 8 0 0 1-8-8V24a8 8 0 0 1 8-8z" fill="#2A2420" stroke="#fff" stroke-width="2.2"/><path d="M28 30h48M28 38h32" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".6"/><g fill="#FF6600"><path d="M18 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L8.5 77l6.5-1z"/><path d="M41 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L31.5 77l6.5-1z"/><path d="M64 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L54.5 77l6.5-1z"/><path d="M87 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5L77.5 77l6.5-1z"/></g><path class="pulse" d="M110 70l3 6 6.5 1-4.8 4.5 1.2 6.5-5.9-3-5.9 3 1.2-6.5-4.8-4.5 6.5-1z" fill="#fff"/>',
+  robot: '<path d="M60 10v10" stroke="#fff" stroke-width="2.4"/><circle class="glow" cx="60" cy="9" r="4" fill="#FF6600"/><rect x="36" y="20" width="48" height="34" rx="10" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><circle class="blink" cx="50" cy="36" r="5" fill="#FF8A3D"/><circle class="blink" cx="70" cy="36" r="5" fill="#FF8A3D"/><path d="M52 46q8 5 16 0" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/><rect x="42" y="58" width="36" height="26" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M78 66l14-6" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><g class="float"><rect x="90" y="48" width="22" height="16" rx="3" fill="#FF6600"/><path d="M90 50l11 8 11-8" stroke="#0B0A09" stroke-width="2" fill="none"/></g>',
+  brand: '<path d="M38 20l12-8h20l12 8 14 14-10 10-6-6v44H40V38l-6 6-10-10z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><circle cx="60" cy="46" r="11" fill="#FF6600"/><path d="M55 46h10M60 41v10" stroke="#0B0A09" stroke-width="2.6" stroke-linecap="round"/><g class="float"><circle cx="100" cy="66" r="7" fill="#FF6600"/><circle cx="104" cy="80" r="6" fill="#fff"/><circle cx="16" cy="74" r="7" fill="#FF8A3D"/></g>',
+  search: '<rect x="30" y="8" width="44" height="74" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M38 22h28" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".6"/><g class="float"><circle cx="76" cy="50" r="18" fill="rgba(11,10,9,.85)" stroke="#FF6600" stroke-width="4"/><path d="M89 63l14 14" stroke="#FF6600" stroke-width="6" stroke-linecap="round"/><path d="M76 59s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z" fill="#fff"/></g>',
+  sad: '<path d="M16 82h88" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".4"/><rect x="26" y="34" width="68" height="48" rx="4" fill="#2A2420" stroke="#fff" stroke-width="2.2" opacity=".7"/><path d="M22 34h76l-6-14H28z" fill="#5A524B"/><rect x="50" y="54" width="20" height="28" rx="2" fill="#3B342F"/><path d="M38 46l8 8M46 46l-8 8M74 46l8 8M82 46l-8 8" stroke="#fff" stroke-width="2" opacity=".5"/><g class="bounce"><circle cx="96" cy="20" r="13" fill="#FF6600"/><text x="96" y="26" font-size="17" font-weight="800" fill="#0B0A09" text-anchor="middle" font-family="Sora,sans-serif">?</text></g>',
+  grow: '<path d="M38 64h44l-6 20H44z" fill="#FF6600"/><path d="M60 64V36" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path class="leafL" d="M60 48c-10 0-16-6-17-14 9 0 16 5 17 14z" fill="#FF8A3D"/><path class="leafR" d="M60 40c8-1 14-7 14-15-8 1-14 6-14 15z" fill="#FF8A3D"/><g class="rise"><path d="M92 50V14" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M84 22l8-8 8 8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>',
+  clock: '<circle cx="54" cy="48" r="32" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M54 48V28M54 48l14 8" stroke="#FF6600" stroke-width="3.4" stroke-linecap="round"/><circle cx="54" cy="48" r="3" fill="#fff"/><path class="glow" d="M100 18a12 12 0 1 0 8 20 10 10 0 1 1-8-20z" fill="#FF8A3D"/><g class="spk" fill="#fff"><circle cx="92" cy="50" r="1.6"/><circle cx="108" cy="56" r="1.2"/></g>',
+  heart: '<path class="beat" d="M60 80S22 58 22 34a18 18 0 0 1 38-6 18 18 0 0 1 38 6c0 24-38 46-38 46z" fill="#FF6600"/><path d="M40 34a8 8 0 0 1 8-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".8"/><g class="spk" fill="#FF8A3D"><path d="M104 12l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M14 58l1.5 3.5L19 63l-3.5 1.5L14 68l-1.5-3.5L9 63l3.5-1.5z"/></g>',
+  phone: '<rect x="40" y="10" width="40" height="72" rx="9" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M53 44l5 5 10-10" stroke="#FF6600" stroke-width="3" fill="none"/><circle cx="60" cy="72" r="3" fill="#fff"/><g class="ring" stroke="#FF8A3D" stroke-width="2.6" fill="none" stroke-linecap="round"><path d="M88 30a14 14 0 0 1 0 20"/><path d="M95 24a24 24 0 0 1 0 32"/><path d="M32 30a14 14 0 0 0 0 20"/><path d="M25 24a24 24 0 0 0 0 32"/></g>',
+  calendar: '<rect x="20" y="18" width="80" height="64" rx="8" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><path d="M20 34h80" stroke="#fff" stroke-width="2.4"/><path d="M40 12v12M80 12v12" stroke="#fff" stroke-width="3" stroke-linecap="round"/><g fill="rgba(255,255,255,.2)"><rect x="30" y="42" width="12" height="10" rx="2"/><rect x="54" y="42" width="12" height="10" rx="2"/><rect x="30" y="60" width="12" height="10" rx="2"/><rect x="54" y="60" width="12" height="10" rx="2"/></g><g class="pop1"><rect x="76" y="56" width="16" height="16" rx="3" fill="#FF6600"/><path d="M79 64l3 3 7-7" stroke="#0B0A09" stroke-width="2.4" fill="none" stroke-linecap="round"/></g>',
+  trophy: '<path d="M42 14h36v20a18 18 0 0 1-36 0z" fill="#FF6600"/><path d="M42 20H30a10 10 0 0 0 12 14M78 20h12a10 10 0 0 1-12 14" stroke="#FF6600" stroke-width="4" fill="none"/><path d="M60 52v14" stroke="#fff" stroke-width="5"/><rect x="44" y="66" width="32" height="10" rx="3" fill="#fff"/><path d="M60 22l2.6 5.2 5.7.8-4.1 4 1 5.6-5.2-2.7-5.2 2.7 1-5.6-4.1-4 5.7-.8z" fill="#0B0A09"/><g class="spk" fill="#FF8A3D"><path d="M100 14l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M18 50l1.5 3.5L23 55l-3.5 1.5L18 60l-1.5-3.5L13 55l3.5-1.5z"/></g>',
+  people: '<circle cx="36" cy="36" r="11" fill="#fff"/><path d="M16 78a20 20 0 0 1 40 0z" fill="#fff"/><circle cx="84" cy="36" r="11" fill="#FF8A3D"/><path d="M64 78a20 20 0 0 1 40 0z" fill="#FF8A3D"/><circle class="bounce" cx="60" cy="30" r="13" fill="#FF6600"/><path d="M36 80a24 24 0 0 1 48 0z" fill="#FF6600"/>',
+  mega: '<path d="M24 40h14l38-20v52L38 52H24z" fill="#FF6600" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M30 52l6 22h10l-4-22" fill="#2A2420" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><g class="ring" stroke="#FF8A3D" stroke-width="2.6" fill="none" stroke-linecap="round"><path d="M86 36a14 14 0 0 1 0 20"/><path d="M94 28a26 26 0 0 1 0 36"/></g>',
+  money: '<rect x="16" y="28" width="72" height="42" rx="7" fill="#2A2420" stroke="#fff" stroke-width="2.4"/><circle cx="52" cy="49" r="11" fill="#FF6600"/><text x="52" y="54" font-size="14" font-weight="800" fill="#0B0A09" text-anchor="middle" font-family="Sora,sans-serif">$</text><g class="rise"><circle cx="98" cy="62" r="10" fill="#FF8A3D"/><circle cx="104" cy="40" r="8" fill="#fff"/><circle cx="96" cy="22" r="6" fill="#FF6600"/></g>',
+  chat: '<path d="M14 18h60a8 8 0 0 1 8 8v20a8 8 0 0 1-8 8H40l-12 10V54H14a8 8 0 0 1-8-8V26a8 8 0 0 1 8-8z" fill="#FF6600"/><path d="M20 32h40M20 40h26" stroke="#0B0A09" stroke-width="2.6" stroke-linecap="round"/><path d="M106 40H58a8 8 0 0 0-8 8v16a8 8 0 0 0 8 8h22l10 8v-8h16a8 8 0 0 0 8-8V48a8 8 0 0 0-8-8z" fill="#2A2420" stroke="#fff" stroke-width="2.2"/><path d="M62 54h34M62 62h22" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>',
+  food: '<path d="M18 50h84a42 30 0 0 1-84 0z" fill="#FF6600"/><path d="M14 50h92" stroke="#fff" stroke-width="3" stroke-linecap="round"/><g class="steam" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".7"><path d="M44 40q-6-8 0-16t0-16"/><path d="M60 40q-6-8 0-16t0-16"/><path d="M76 40q-6-8 0-16t0-16"/></g>',
+  salon: '<circle cx="38" cy="66" r="12" fill="none" stroke="#fff" stroke-width="3"/><circle cx="82" cy="66" r="12" fill="none" stroke="#fff" stroke-width="3"/><path d="M46 57l38-46M74 57L36 11" stroke="#FF6600" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="36" r="3.4" fill="#fff"/><g class="spk" fill="#FF8A3D"><path d="M100 28l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>',
+  tools: '<path d="M30 80l38-38" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path d="M62 30l16-16 16 16-10 4-10 10z" fill="#FF6600"/><path d="M70 36l18 18" stroke="#2A2420" stroke-width="2"/><path d="M86 66l14 14M82 70l8-8" stroke="#FF8A3D" stroke-width="5" stroke-linecap="round"/>',
+  car: '<path d="M14 62v-10l12-18h52l14 18h8a6 6 0 0 1 6 6v4z" fill="#FF6600"/><path d="M32 38h20v14H24zM58 38h18l10 14H58z" fill="#2A2420"/><circle cx="34" cy="64" r="9" fill="#0B0A09" stroke="#fff" stroke-width="3"/><circle cx="86" cy="64" r="9" fill="#0B0A09" stroke="#fff" stroke-width="3"/><path class="dash" d="M4 76h112" stroke="#fff" stroke-width="2.4" stroke-dasharray="10 8" opacity=".5"/>',
+  gym: '<rect x="22" y="30" width="10" height="34" rx="3" fill="#FF6600"/><rect x="88" y="30" width="10" height="34" rx="3" fill="#FF6600"/><rect x="12" y="38" width="10" height="18" rx="3" fill="#fff"/><rect x="98" y="38" width="10" height="18" rx="3" fill="#fff"/><rect x="32" y="44" width="56" height="6" rx="3" fill="#fff"/><g class="spk" fill="#FF8A3D"><path d="M60 14l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>',
+  bag: '<path d="M26 34h68l-6 48H32z" fill="#FF6600"/><path d="M44 40V28a16 16 0 0 1 32 0v12" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round"/><path class="beat" d="M60 70s-11-7-11-14a6 6 0 0 1 11-3 6 6 0 0 1 11 3c0 7-11 14-11 14z" fill="#fff"/>',
+  shield: '<path d="M60 10l38 14v22c0 20-16 34-38 40-22-6-38-20-38-40V24z" fill="#2A2420" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path class="pop1" d="M44 48l11 11 22-22" stroke="#FF6600" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  oops: '<path d="M60 12l46 72H14z" fill="#FF6600" stroke-linejoin="round"/><path d="M60 38v22" stroke="#0B0A09" stroke-width="6" stroke-linecap="round"/><circle cx="60" cy="71" r="4" fill="#0B0A09"/>'
+};
+function art(k, cls){ return '<svg class="lpa ' + (cls || '') + '" viewBox="0 0 120 90" aria-hidden="true">' + (ART[k] || ART.book) + '</svg>'; }
+
+/* ---------- what we teach ---------- */
+var LPS = [
+  { id: 'website', name: 'Website', art: 'site', one: 'A website is a business’s home on the internet.', like: 'Think of it like a shop you can visit from your couch.',
+    need: [['search', 'People look on their phones before they go anywhere.'], ['clock', 'A website stays open all day and all night, even while the owner sleeps.'], ['heart', 'It shows people the business is real and ready to help.']],
+    why: 'To help new people find the business, like it, and reach out.',
+    fix: ['People can’t find the business online', 'People think the business closed', 'The owner answers the same questions all day'],
+    oops: ['An old website can make a shop look closed', 'A slow or broken website makes people leave fast', 'It needs care, like a garden'],
+    helps: 'Getting found', best: 'Every local business', links: ['domain', 'hosting', 'photos', 'google'] },
+  { id: 'preview', name: 'Free Preview', art: 'peek', one: 'A free peek at what a business’s new website could look like.', like: 'Think of it like trying on shoes before you buy them.',
+    need: [['heart', 'Owners like to see something real before they decide.'], ['clock', 'Busy owners don’t have time to imagine it.'], ['grow', 'Seeing it makes the idea feel easy and exciting.']],
+    why: 'To let owners see their new website first, so saying yes feels safe.',
+    fix: ['“I can’t picture it”', '“I’m not sure it’s worth it”', 'Owners who were burned before'],
+    oops: ['Some owners think a free thing is a trick', 'A preview is not the finished website yet', 'It needs the owner’s real info and photos to finish'],
+    helps: 'Saying yes', best: 'Businesses with no website or an old one', links: ['website', 'refresh'] },
+  { id: 'refresh', name: 'Website Spiff Up', art: 'spiff', one: 'A spiff up makes an old website look new and work better.', like: 'Think of it like a fresh coat of paint and a new sign.',
+    need: [['sad', 'Old websites look like dusty old signs.'], ['phone', 'Old websites look tiny and hard to use on phones.'], ['heart', 'First looks matter a lot.']],
+    why: 'To make a tired website look fresh so people trust it again.',
+    fix: ['Looks old', 'Hard to use on a phone', 'Missing hours, prices or photos'],
+    oops: ['Owners may love their old site and feel nervous about change', 'Changing everything at once can confuse regulars', 'It shines most with good new photos'],
+    helps: 'Looking trustworthy', best: 'Businesses with an old website', links: ['website', 'photos', 'brand'] },
+  { id: 'domain', name: 'Web Address', art: 'address', one: 'A web address is the name people type to visit a website.', like: 'Think of it like a house address. No address, no visitors.',
+    need: [['search', 'People need a name they can type or tap.'], ['heart', 'A short, easy name is easy to remember.'], ['shield', 'Owning the name keeps someone else from taking it.']],
+    why: 'To give the website a name people can find and remember.',
+    fix: ['Long, messy links nobody remembers', 'Looking less official', 'Someone else grabbing the name'],
+    oops: ['If it is not renewed, the website disappears', 'The name you want might be taken', 'Hard to move if nobody knows the login'],
+    helps: 'Being found', best: 'Every website', links: ['website', 'hosting'] },
+  { id: 'hosting', name: 'Hosting and Care', art: 'host', one: 'Hosting keeps a website turned on. Care keeps it healthy.', like: 'Think of it like keeping the lights on and the floors clean.',
+    need: [['host', 'A website needs a place to live online.'], ['shield', 'Things online need checkups and fixes.'], ['clock', 'Busy owners don’t have time for computer chores.']],
+    why: 'So the website is always on, safe, and up to date.',
+    fix: ['Website going down', 'Old hours or prices staying up', 'Worrying about breaking something'],
+    oops: ['If it stops, the website goes dark', 'Updates take a little time each month', 'Cheap hosting can be slow'],
+    helps: 'Staying open online', best: 'Every website', links: ['website', 'domain', 'addons'] },
+  { id: 'addons', name: 'Website Add-ons', art: 'addons', one: 'Extra parts for a website, like a photo wall, a question form, or a booking button.', like: 'Think of it like adding a mailbox and a door bell to a house.',
+    need: [['camera', 'People want to see the work in pictures.'], ['chat', 'People like asking questions with a simple form.'], ['calendar', 'Booking online is easier than calling.']],
+    why: 'To let customers do more on the website by themselves.',
+    fix: ['Missed calls for simple bookings', 'No place to show off work', 'Messages getting lost'],
+    oops: ['Too many extras can make a website messy', 'Forms need someone to answer them fast', 'Booking only works if the calendar is kept up to date'],
+    helps: 'Making it easy to buy', best: 'Salons, contractors, coaches', links: ['website', 'robots'] },
+  { id: 'photos', name: 'Photography', art: 'camera', one: 'Beautiful pictures of the business, the food, the work and the people.', like: 'Think of it like a window people can peek through from far away.',
+    need: [['heart', 'People decide with their eyes first.'], ['shield', 'Real photos build more trust than fake ones.'], ['social', 'Good pictures make posts and websites shine.']],
+    why: 'To show the real business at its very best.',
+    fix: ['Dark, blurry phone pictures', 'Fake stock photos', 'Nothing good to post'],
+    oops: ['Photos get old when the menu or shop changes', 'Bad light or a messy room can spoil a photo', 'Owners need to pick a good time for the shoot'],
+    helps: 'Looking great', best: 'Restaurants, salons, shops, auto', links: ['video', 'social', 'website'] },
+  { id: 'video', name: 'Promo Videos', art: 'video', one: 'Short little movies that make people want to visit.', like: 'Think of it like a movie trailer for the business.',
+    need: [['social', 'Videos catch eyes while people scroll.'], ['heart', 'Moving pictures show how a place feels.'], ['people', 'Fun videos get shared with friends.']],
+    why: 'To grab attention fast and show what makes the place special.',
+    fix: ['People scroll right past still pictures', 'The vibe is hard to explain in words', 'Nothing fun to share'],
+    oops: ['A video has to grab people in the first second', 'Music and timing have to feel right', 'Old videos stop working over time'],
+    helps: 'Getting noticed', best: 'Restaurants, salons, gyms', links: ['photos', 'social'] },
+  { id: 'social', name: 'Social Media Care', art: 'social', one: 'Posting pictures and videos for a business on Instagram, so neighbors see it.', like: 'Think of it like the town square where everybody hangs out.',
+    need: [['people', 'Lots of people check Instagram every day.'], ['mega', 'Posting often keeps a business remembered.'], ['clock', 'Owners are too busy to post.']],
+    why: 'To keep the business in front of people again and again.',
+    fix: ['Empty or quiet pages', 'Forgetting to post', 'Posts that look messy'],
+    oops: ['Results grow slowly, like a plant', 'Posting has to happen often', 'It needs fresh photos and videos'],
+    helps: 'Being remembered', best: 'Food, beauty, fitness, shops', links: ['photos', 'video', 'brand'] },
+  { id: 'google', name: 'Google Business Profile', art: 'google', one: 'The business’s sign on the Google map.', like: 'Think of it like a big sign on the road that says “we’re right here.”',
+    need: [['search', 'People search “near me” on the map.'], ['phone', 'Hours, phone and directions are one tap away.'], ['stars', 'Stars and photos show up right there.']],
+    why: 'To help people nearby find the business and call or visit.',
+    fix: ['Wrong hours or phone number', 'Not showing up on the map', 'No photos on the listing'],
+    oops: ['Anyone can suggest changes to it', 'It needs updates when hours change', 'Bad reviews show up there too'],
+    helps: 'Getting found nearby', best: 'Every local business', links: ['reviews', 'photos', 'website'] },
+  { id: 'reviews', name: 'Reviews and Stars', art: 'stars', one: 'Notes from happy customers that tell others the business is great.', like: 'Think of it like gold stars on a chart at school.',
+    need: [['people', 'People trust other customers more than ads.'], ['grow', 'More good stars help a business show up higher.'], ['clock', 'Happy customers forget to leave reviews.']],
+    why: 'To collect gold stars from happy customers.',
+    fix: ['Too few reviews', 'Only old reviews', 'One bad review standing out'],
+    oops: ['Reviews must be real. Nobody can buy them.', 'Bad reviews need a kind, calm reply', 'Asking too often can bug people'],
+    helps: 'Being trusted', best: 'Every local business', links: ['google', 'robots'] },
+  { id: 'robots', name: 'Helper Robots', art: 'robot', one: 'Little computer helpers that send texts and reminders all by themselves.', like: 'Think of it like a helper who never sleeps and never forgets.',
+    need: [['phone', 'Owners miss calls when their hands are busy.'], ['calendar', 'People forget appointments.'], ['stars', 'Asking for reviews is easy to forget.']],
+    why: 'To do the small jobs automatically, so nothing slips through the cracks.',
+    fix: ['Missed calls turning into missed money', 'No-shows', 'Forgetting to ask for reviews'],
+    oops: ['Too many texts can bug people', 'Helpers need the right info to work', 'Some people still want a real person'],
+    helps: 'Never missing a customer', best: 'Contractors, salons, auto shops', links: ['reviews', 'addons'] },
+  { id: 'brand', name: 'Branding', art: 'brand', one: 'How a business looks and feels: its logo, colors and style.', like: 'Think of it like a team jersey. You know who it is right away.',
+    need: [['heart', 'Matching colors and logo help people remember.'], ['shield', 'A good look makes a business feel trustworthy.'], ['mega', 'It makes the sign, website and posts all match.']],
+    why: 'So people know it’s that business the second they see it.',
+    fix: ['A logo that looks different everywhere', 'Looking like everyone else', 'Being easy to forget'],
+    oops: ['Changing a look too fast can confuse regulars', 'It has to be used the same way every time', 'A logo alone isn’t a whole brand'],
+    helps: 'Being remembered', best: 'New businesses and makeovers', links: ['website', 'social', 'refresh'] }
+];
+var LPW = [
+  ['website', 'Website', 'site', 'A business’s home on the internet.', 'Joe’s Tacos has a website that shows the menu.'],
+  ['domain', 'Web address', 'address', 'The name you type to visit a website.', 'joestacos.com'],
+  ['hosting', 'Hosting', 'host', 'The place a website lives so it stays turned on.', 'Hosting keeps Joe’s website awake.'],
+  ['google', 'Google profile', 'google', 'A business’s sign on the Google map.', 'It shows Joe’s hours and phone number.'],
+  ['reviews', 'Review', 'stars', 'A note and stars from a customer.', '“Best tacos ever!” ★★★★★'],
+  ['social', 'Social media', 'social', 'Apps like Instagram where people share pictures and videos.', 'Joe posts his new taco on Instagram.'],
+  ['social', 'Post', 'chat', 'One picture or video shared online.', 'Joe made a post about Taco Tuesday.'],
+  ['video', 'Reel', 'video', 'A short video people swipe through.', 'A 10 second reel of tacos sizzling.'],
+  ['preview', 'Preview', 'peek', 'A first look at something before it’s finished.', 'We show Joe a preview of his new website.'],
+  ['robots', 'Automation', 'robot', 'A computer helper that does a job by itself.', 'It texts Joe’s customers a reminder.'],
+  ['brand', 'Brand', 'brand', 'How a business looks and feels.', 'Joe’s orange logo and taco cartoon.'],
+  ['website', 'Lead', 'people', 'A business that might want our help.', 'A new bakery with no website is a lead.'],
+  ['website', 'Client', 'heart', 'A business that works with us.', 'Joe’s Tacos is our client now!']
+];
+var LPT = [
+  { id: 'food', name: 'Restaurants and food trucks', art: 'food', worry: ['People pick where to eat with their eyes', 'Menus and hours change', 'Lots of places to choose from'], best: ['photos', 'video', 'google', 'social'] },
+  { id: 'salon', name: 'Salons and nail spas', art: 'salon', worry: ['People want to see the work first', 'Phone calls interrupt clients', 'No-shows cost money'], best: ['social', 'photos', 'addons', 'robots'] },
+  { id: 'home', name: 'Contractors and home services', art: 'tools', worry: ['People are scared to let a stranger in', 'Calls get missed on the job', 'Past work is hard to show'], best: ['website', 'reviews', 'robots', 'addons'] },
+  { id: 'auto', name: 'Auto shops and dealers', art: 'car', worry: ['People worry about getting ripped off', 'People search when the car breaks', 'Trust matters most'], best: ['google', 'reviews', 'photos', 'website'] },
+  { id: 'fit', name: 'Gyms, trainers and coaches', art: 'gym', worry: ['People need to feel excited to start', 'Classes need booking', 'Staying top of mind'], best: ['video', 'social', 'addons', 'brand'] },
+  { id: 'shop', name: 'Shops and boutiques', art: 'bag', worry: ['People want to see what’s new', 'Big stores online are everywhere', 'Being remembered'], best: ['social', 'photos', 'brand', 'google'] }
+];
+
+/* courses are gone: the episodes teach now. Each service points to the episode that tells its story. */
+var EP_FOR = { search: 'e1', sad: 'e1', site: 'e2', address: 'e2', host: 'e2', spiff: 'e3', addons: 'e3', peek: 'e3', camera: 'e4', video: 'e4', brand: 'e5', google: 'e6', stars: 'e6', social: 'e7', mega: 'e7', robot: 'e8', phone: 'e8', chat: 'e9' };
+var LP = { page: 'home', id: null, stack: [], q: '' };
+function lpSvc(id){ return LPS.filter(function(s){ return s.id === id; })[0]; }
+function lpTo(page, id){ LP.stack.push([LP.page, LP.id]); LP.page = page; LP.id = id || null; rerender(); window.scrollTo(0, 0); }
+ACT.lpto = function(a){ lpTo(a.getAttribute('data-p'), a.getAttribute('data-id')); };
+ACT.lpback = function(){ var b = LP.stack.pop() || ['home', null]; LP.page = b[0]; LP.id = b[1]; rerender(); window.scrollTo(0, 0); };
+function lpBack(label){ return '<button class="backlink" type="button" data-act="lpback">' + ic('back', 2.2) + esc(label || 'Back') + '</button>'; }
+function lpRow(page, id, k, title, sub){ return '<button type="button" class="lprow" data-act="lpto" data-p="' + page + '" data-id="' + id + '"><span class="lpi">' + art(k) + '</span><span class="t"><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span>' + ic('chev', 2) + '</button>'; }
+
+VIEWS.learn = function(){
+  if (LP.page === 'svc') return lpEntry(lpSvc(LP.id));
+  if (LP.page === 'type') return lpType(LPT.filter(function(t){ return t.id === LP.id; })[0]);
+  if (LP.page === 'eps') return lpBack('Liftopedia') + window.lvHome();
+  if (LP.page === 'list') return lpList(LP.id);
+  return lpHome();
+};
+function lpHome(){
+  var st = window.lvStats();
+  var h = '<div class="lphero">' + art('book', 'big') + '<div><div class="eyebrow">Local Lift Web</div><h1 class="display uh1" style="margin:2px 0 4px">Liftopedia</h1><p>Everything we do, explained with pictures.</p></div></div>';
+  h += '<form class="usearch" id="lpSearch" role="search">' + ic('search', 2) + '<input class="txt" id="lpq" type="search" placeholder="Look something up" value="' + esc(LP.q) + '" aria-label="Search Liftopedia" autocomplete="off"></form><div id="lpres"></div>';
+  h += '<div class="lpgrid">' + [['list', 'services', 'site', 'Services', LPS.length + ' things we do'], ['eps', '', 'video', 'Episodes', st.done + ' of ' + st.total + ' watched'], ['list', 'words', 'chat', 'Words to know', LPW.length + ' words'], ['list', 'types', 'people', 'Who we help', LPT.length + ' kinds of businesses']].map(function(c, i){
+    return '<button type="button" class="lptile" style="--i:' + i + '" data-act="lpto" data-p="' + c[0] + '" data-id="' + c[1] + '">' + art(c[2]) + '<b>' + c[3] + '</b><small>' + c[4] + '</small></button>'; }).join('') + '</div>';
+  h += '<div class="ucard lpstory">' + art('shop') + '<div><b>Who we are</b><small>Local Lift Web helps local businesses on the Northshore and in Florida get found, look great, and get more customers.</small></div></div>';
+  h += '<div class="lab" style="margin:16px 4px 8px">' + (st.done === st.total ? 'Watch again' : st.done ? 'Up next' : 'Start here') + '</div>' + window.lvCard();
+  return h;
+}
+AFTER.learn = function(){
+  var q = $('lpq'); if (!q) return; var t;
+  q.addEventListener('input', function(){ clearTimeout(t); var v = this.value; t = setTimeout(function(){ LP.q = v; lpSearch(); }, 150); });
+  $('lpSearch').addEventListener('submit', function(e){ e.preventDefault(); q.blur(); });
+  if (LP.q) lpSearch();
+};
+function lpSearch(){
+  var box = $('lpres'); if (!box) return; var q = LP.q.trim().toLowerCase(); if (!q) { box.innerHTML = ''; return; }
+  var hit = function(s){ return s.toLowerCase().indexOf(q) >= 0; }, out = [];
+  LPS.forEach(function(s){ if (hit(s.name + ' ' + s.one + ' ' + s.like)) out.push(lpRow('svc', s.id, s.art, s.name, s.one)); });
+  LPW.forEach(function(w){ if (hit(w[1] + ' ' + w[3])) out.push(lpRow('svc', w[0], w[2], w[1], w[3])); });
+  LPT.forEach(function(t){ if (hit(t.name)) out.push(lpRow('type', t.id, t.art, t.name, '')); });
+  box.innerHTML = '<div class="mlist" style="margin-bottom:14px">' + (out.slice(0, 8).join('') || '<div class="mrow sw"><span class="t"><small>Nothing found. Try “photos” or “reviews”.</small></span></div>') + '</div>';
+}
+function lpList(id){
+  var h = lpBack('Liftopedia');
+  if (id === 'services') return h + '<h1 class="display uh1">Services</h1><p class="lplead">Everything Local Lift Web does. Tap one to learn why it matters.</p><div class="lpcards">' + LPS.map(function(s, i){
+    return '<button type="button" class="lpcard" style="--i:' + Math.min(i, 8) + '" data-act="lpto" data-p="svc" data-id="' + s.id + '">' + art(s.art) + '<b>' + esc(s.name) + '</b><small>' + esc(s.one) + '</small></button>'; }).join('') + '</div>';
+  if (id === 'words') return h + '<h1 class="display uh1">Words to know</h1><div class="lpwords">' + LPW.map(function(w, i){
+    return '<button type="button" class="lpword" style="--i:' + Math.min(i, 8) + '" data-act="lpto" data-p="svc" data-id="' + w[0] + '">' + art(w[2]) + '<span><b>' + esc(w[1]) + '</b><small>' + esc(w[3]) + '</small><em>' + esc(w[4]) + '</em></span></button>'; }).join('') + '</div>';
+  return h + '<h1 class="display uh1">Who we help</h1><p class="lplead">Different businesses have different worries.</p><div class="lpcards">' + LPT.map(function(t, i){
+    return '<button type="button" class="lpcard" style="--i:' + i + '" data-act="lpto" data-p="type" data-id="' + t.id + '">' + art(t.art) + '<b>' + esc(t.name) + '</b></button>'; }).join('') + '</div>';
+}
+
+function lpEntry(s){
+  if (!s) { LP.page = 'home'; return lpHome(); }
+  var h = lpBack('Back') + '<div class="lpent">' + art(s.art, 'big') + '</div><h1 class="display uh1" style="margin-bottom:6px">' + esc(s.name) + '</h1><p class="lpone">' + esc(s.one) + '</p>';
+  h += '<div class="lplike">' + ic('bulb', 2) + '<span>' + esc(s.like) + '</span></div>';
+  h += '<div class="lpfacts"><div><small>Helps with</small><b>' + esc(s.helps) + '</b></div><div><small>Great for</small><b>' + esc(s.best) + '</b></div></div>';
+  h += '<div class="lab lpsec">Why people need it</div><div class="lpneed">' + s.need.map(function(n, i){ return '<div class="lpn" style="--i:' + i + '">' + art(n[0]) + '<p>' + esc(n[1]) + '</p></div>'; }).join('') + '</div>';
+  h += '<div class="ucard lpwhy">' + art('grow') + '<div><small>What it’s for</small><b>' + esc(s.why) + '</b></div></div>';
+  h += '<div class="lab lpsec">Problems it fixes</div><div class="lplist good">' + s.fix.map(function(f){ return '<div>' + ic('check', 2.6) + '<span>' + esc(f) + '</span></div>'; }).join('') + '</div>';
+  h += '<div class="lab lpsec">Things that can go wrong</div><div class="lplist bad">' + s.oops.map(function(f){ return '<div><i>!</i><span>' + esc(f) + '</span></div>'; }).join('') + '</div>';
+  h += '<div class="lab lpsec">Goes great with</div><div class="lplinks">' + s.links.map(function(id){ var x = lpSvc(id); return x ? '<button type="button" class="chip" data-act="lpto" data-p="svc" data-id="' + id + '">' + esc(x.name) + '</button>' : ''; }).join('') + '</div>';
+  var ep = EP_FOR[s.art] || (s.need && s.need[0] && EP_FOR[s.need[0][0]]);
+  if (ep) h += '<div class="lab lpsec">Watch the story</div>' + window.lvCard(ep);
+  return h;
+}
+function lpType(t){
+  if (!t) { LP.page = 'home'; return lpHome(); }
+  return lpBack('Back') + '<div class="lpent">' + art(t.art, 'big') + '</div><h1 class="display uh1">' + esc(t.name) + '</h1>' +
+    '<div class="lab lpsec">What they worry about</div><div class="lplist bad">' + t.worry.map(function(w){ return '<div><i>?</i><span>' + esc(w) + '</span></div>'; }).join('') + '</div>' +
+    '<div class="lab lpsec">What helps them most</div><div class="lpcards">' + t.best.map(function(id, i){ var s = lpSvc(id);
+      return '<button type="button" class="lpcard" style="--i:' + i + '" data-act="lpto" data-p="svc" data-id="' + id + '">' + art(s.art) + '<b>' + esc(s.name) + '</b><small>' + esc(s.helps) + '</small></button>'; }).join('') + '</div>';
+}
+/* course player: pictures first, then a tiny quiz */
 })();
