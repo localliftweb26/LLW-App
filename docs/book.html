@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0B0A09">
+<title>Pick a time · Local Lift Web</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+:root{ --ink:#0B0A09; --panel:#171412; --panel2:#221E1B; --line:rgba(255,255,255,.08); --dim:#A39B92; --flame:#FF6600; --ease:cubic-bezier(.22,1,.36,1); }
+*{ box-sizing:border-box; margin:0; }
+html,body{ background:var(--ink); color:#fff; font-family:Sora,system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
+body{ min-height:100dvh; padding:max(28px,env(safe-area-inset-top)) 20px max(28px,env(safe-area-inset-bottom)); }
+main{ max-width:520px; margin:0 auto; }
+.brand{ display:flex; align-items:center; gap:10px; font-family:Anton,sans-serif; letter-spacing:.04em; font-size:15px; text-transform:uppercase; }
+.brand i{ width:10px; height:10px; border-radius:50%; background:var(--flame); box-shadow:0 0 18px var(--flame); }
+h1{ font-family:Anton,sans-serif; font-weight:400; text-transform:uppercase; font-size:clamp(44px,13vw,64px); line-height:.95; margin:34px 0 12px; letter-spacing:.005em; }
+h1 em{ font-style:normal; color:var(--flame); }
+.lede{ color:var(--dim); font-size:15px; line-height:1.55; }
+.lede b{ color:#fff; font-weight:600; }
+.lab{ margin:30px 0 12px; font-size:12px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); }
+.days{ display:flex; gap:8px; overflow-x:auto; padding-bottom:6px; scrollbar-width:none; margin:0 -20px; padding-left:20px; padding-right:20px; }
+.days::-webkit-scrollbar{ display:none; }
+.day{ flex:none; width:64px; padding:10px 0 12px; border:0; border-radius:16px; background:var(--panel); color:#fff; font:inherit; text-align:center; cursor:pointer; transition:background .16s,transform .16s var(--ease); }
+.day small{ display:block; font-size:11px; color:var(--dim); text-transform:uppercase; letter-spacing:.08em; }
+.day b{ display:block; font-family:Anton,sans-serif; font-weight:400; font-size:26px; margin-top:2px; }
+.day.on{ background:var(--flame); color:var(--ink); } .day.on small{ color:rgba(11,10,9,.7); }
+.day:active{ transform:scale(.96); }
+.slots{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.slot{ border:0; border-radius:14px; padding:14px 0; background:var(--panel); color:#fff; font:600 15px Sora,sans-serif; cursor:pointer; transition:background .16s,box-shadow .16s,transform .16s var(--ease); box-shadow:inset 0 0 0 1px var(--line); }
+.slot:hover{ box-shadow:inset 0 0 0 1px rgba(255,102,0,.6); }
+.slot.on{ background:#fff; color:var(--ink); }
+.slot:active{ transform:scale(.97); }
+.part{ grid-column:1/-1; font-size:12px; color:var(--dim); margin:8px 2px 0; }
+form{ margin-top:26px; display:none; flex-direction:column; gap:10px; animation:rise .4s var(--ease) both; }
+form.on{ display:flex; }
+.pick{ padding:14px 16px; border-radius:14px; background:rgba(255,102,0,.12); color:#FFB37A; font-size:14px; font-weight:600; }
+input,textarea{ width:100%; border:0; border-radius:14px; background:var(--panel); color:#fff; font:16px Sora,sans-serif; padding:15px 16px; box-shadow:inset 0 0 0 1px var(--line); outline:none; transition:box-shadow .16s; }
+input:focus,textarea:focus{ box-shadow:inset 0 0 0 1.5px var(--flame); }
+input::placeholder,textarea::placeholder{ color:#6E6760; }
+textarea{ min-height:84px; resize:vertical; }
+.btn{ border:0; border-radius:999px; padding:17px 20px; background:var(--flame); color:var(--ink); font:700 16px Sora,sans-serif; cursor:pointer; margin-top:6px; transition:transform .16s var(--ease),filter .16s; text-align:center; text-decoration:none; display:block; }
+.btn:hover{ filter:brightness(1.07); } .btn:active{ transform:scale(.98); } .btn[disabled]{ opacity:.5; }
+.btn.ghost{ background:var(--panel2); color:#fff; }
+.err{ color:#FF8A70; font-size:14px; min-height:1em; }
+.done{ text-align:left; animation:rise .5s var(--ease) both; }
+.check{ width:64px; height:64px; border-radius:50%; background:var(--flame); display:grid; place-items:center; margin-top:34px; }
+.check svg{ width:30px; height:30px; stroke:var(--ink); stroke-width:3; fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:30; stroke-dashoffset:30; animation:draw .5s .15s var(--ease) forwards; }
+.when{ margin:18px 0 22px; padding:18px; border-radius:18px; background:var(--panel); font-size:15px; line-height:1.5; }
+.when b{ display:block; font-family:Anton,sans-serif; font-weight:400; font-size:28px; text-transform:uppercase; }
+.empty{ padding:22px; border-radius:18px; background:var(--panel); color:var(--dim); line-height:1.55; }
+.empty a{ color:#fff; }
+footer{ margin-top:44px; padding-top:18px; border-top:1px solid var(--line); color:#6E6760; font-size:12px; line-height:1.6; }
+footer a{ color:var(--dim); text-decoration:none; }
+.skel{ height:48px; border-radius:14px; background:linear-gradient(90deg,var(--panel) 0,var(--panel2) 50%,var(--panel) 100%); background-size:200% 100%; animation:sh 1.2s linear infinite; }
+@keyframes rise{ from{ opacity:0; transform:translateY(16px); } to{ opacity:1; transform:none; } }
+@keyframes draw{ to{ stroke-dashoffset:0; } }
+@keyframes sh{ to{ background-position:-200% 0; } }
+@media (prefers-reduced-motion:reduce){ *{ animation:none !important; transition:none !important; } .check svg{ stroke-dashoffset:0; } }
+</style>
+</head>
+<body>
+<main id="app">
+  <div class="brand"><i></i>Local Lift Web</div>
+  <h1>Pick a <em>time</em></h1>
+  <p class="lede" id="lede">Loading open times&hellip;</p>
+  <div class="lab">&nbsp;</div><div class="skel"></div>
+</main>
+<script>
+(function(){
+  var URL = 'https://hyxqxmdmwcqbaojjwldd.supabase.co/rest/v1/rpc/', KEY = 'sb_publishable_ZXbSQEr2ijiAVJyW4D_cSg_LvSgvYDc', TZ = 'America/Chicago';
+  var T = new URLSearchParams(location.search).get('t') || '', S = { info: null, day: null, at: null };
+  var app = document.getElementById('app');
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function rpc(fn, body){ return fetch(URL + fn, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function(r){ return r.json(); }); }
+  function fmt(d, o){ return new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: TZ }, o)).format(d); }
+  function dayKey(d){ return fmt(d, { year: 'numeric', month: '2-digit', day: '2-digit' }); }
+  function hour(d){ return +fmt(d, { hour: 'numeric', hour12: false }); }
+  function nice(d){ return fmt(d, { weekday: 'long', month: 'long', day: 'numeric' }) + ' at ' + fmt(d, { hour: 'numeric', minute: '2-digit' }); }
+  var head = '<div class="brand"><i></i>Local Lift Web</div>';
+  var foot = '<footer>Local Lift Web &middot; Northshore, Louisiana<br><a href="tel:+19854007595">(985) 400-7595</a> &middot; <a href="mailto:localliftweb@gmail.com">localliftweb@gmail.com</a><br>Times are Central.</footer>';
+  function bad(msg){ app.innerHTML = head + '<h1>Hmm.</h1><div class="empty">' + msg + '</div>' + foot; }
+  if (!T) return bad('This booking link is missing a piece. Call or text <a href="tel:+19854007595">(985) 400-7595</a> and we\u2019ll set a time.');
+  rpc('book_info', { t: T }).then(function(j){
+    if (!j || !j.ok) return bad('This booking link isn\u2019t valid anymore. Call or text <a href="tel:+19854007595">(985) 400-7595</a> and we\u2019ll set a time.');
+    S.info = j; S.slots = (j.slots || []).map(function(s){ return new Date(s); });
+    var first = S.slots[0]; S.day = first ? dayKey(first) : null; draw();
+  }).catch(function(){ bad('We couldn\u2019t load the times. Check your connection and refresh.'); });
+  function draw(){
+    var j = S.info, h = head + '<h1>Pick a <em>time</em></h1><p class="lede">A quick ' + (j.slot || 30) + ' minute call with <b>' + esc(j.host || 'Robert') + '</b> from Local Lift Web about <b>' + esc(j.biz) + '</b>. No pressure, no pitch deck.</p>';
+    if (j.booked) h += '<div class="when" style="margin-top:22px"><small style="color:var(--dim)">You\u2019re already booked for</small><b>' + esc(fmt(new Date(j.booked), { weekday: 'short', month: 'short', day: 'numeric' })) + '</b>' + esc(fmt(new Date(j.booked), { hour: 'numeric', minute: '2-digit' })) + ' Central. Picking a new time below moves it.</div>';
+    if (!S.slots.length) { app.innerHTML = h + '<div class="empty" style="margin-top:26px">No open times in the next two weeks. Call or text <a href="tel:+19854007595">(985) 400-7595</a> and we\u2019ll find one.</div>' + foot; return; }
+    var days = [], seen = {};
+    S.slots.forEach(function(d){ var k = dayKey(d); if (!seen[k]) { seen[k] = 1; days.push(d); } });
+    h += '<div class="lab">Day</div><div class="days" role="tablist">' + days.map(function(d){ var k = dayKey(d);
+      return '<button class="day' + (k === S.day ? ' on' : '') + '" data-day="' + k + '" role="tab" aria-selected="' + (k === S.day) + '"><small>' + fmt(d, { weekday: 'short' }) + '</small><b>' + fmt(d, { day: 'numeric' }) + '</b><small>' + fmt(d, { month: 'short' }) + '</small></button>'; }).join('') + '</div>';
+    var list = S.slots.filter(function(d){ return dayKey(d) === S.day; }), last = '';
+    h += '<div class="lab">' + esc(fmt(list[0], { weekday: 'long', month: 'long', day: 'numeric' })) + '</div><div class="slots">' + list.map(function(d){
+      var p = hour(d) < 12 ? 'Morning' : hour(d) < 17 ? 'Afternoon' : 'Evening', lab = p !== last ? '<div class="part">' + p + '</div>' : ''; last = p;
+      return lab + '<button class="slot' + (S.at && +S.at === +d ? ' on' : '') + '" data-at="' + d.toISOString() + '">' + fmt(d, { hour: 'numeric', minute: '2-digit' }) + '</button>'; }).join('') + '</div>';
+    h += '<form id="f" class="' + (S.at ? 'on' : '') + '" novalidate><div class="pick" id="pick">' + (S.at ? esc(nice(S.at)) + ' Central' : '') + '</div>' +
+      '<input id="who" autocomplete="name" placeholder="Your name" required>' +
+      '<input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="Best phone number">' +
+      '<input id="email" type="email" inputmode="email" autocomplete="email" placeholder="Email (for the calendar invite)">' +
+      '<textarea id="note" placeholder="Anything we should know? (optional)"></textarea>' +
+      '<div class="err" id="err" role="alert"></div><button class="btn" id="go" type="submit">Book this time</button></form>' + foot;
+    var keep = ['who', 'phone', 'email', 'note'].map(function(id){ var e = document.getElementById(id); return e ? e.value : ''; });
+    app.innerHTML = h;
+    ['who', 'phone', 'email', 'note'].forEach(function(id, i){ if (keep[i]) document.getElementById(id).value = keep[i]; });
+  }
+  app.addEventListener('click', function(e){
+    var d = e.target.closest('[data-day]'), s = e.target.closest('[data-at]');
+    if (d) { S.day = d.getAttribute('data-day'); S.at = null; draw(); }
+    if (s) { S.at = new Date(s.getAttribute('data-at')); draw(); var f = document.getElementById('f'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  });
+  app.addEventListener('submit', function(e){
+    e.preventDefault();
+    var v = function(id){ return document.getElementById(id).value.trim(); }, err = document.getElementById('err'), go = document.getElementById('go');
+    if (!v('who')) { err.textContent = 'Add your name.'; return; }
+    if (!v('phone') && !v('email')) { err.textContent = 'Add a phone number or an email so we can reach you.'; return; }
+    go.disabled = true; go.textContent = 'Booking\u2026'; err.textContent = '';
+    rpc('book_make', { t: T, at: S.at.toISOString(), who: v('who'), phone: v('phone') || null, email: v('email') || null, note: v('note') || null }).then(function(j){
+      if (!j || !j.ok) { go.disabled = false; go.textContent = 'Book this time'; err.textContent = (j && j.why) || 'Something went wrong. Try again.'; if (j && /taken/.test(j.why || '')) rpc('book_info', { t: T }).then(function(k){ if (k && k.ok) { S.info = k; S.slots = (k.slots || []).map(function(x){ return new Date(x); }); S.at = null; draw(); document.getElementById('err') && (document.getElementById('err').textContent = j.why); } }); return; }
+      done(v('who'));
+    }).catch(function(){ go.disabled = false; go.textContent = 'Book this time'; err.textContent = 'No connection. Try again.'; });
+  });
+  function gcal(){
+    var a = S.at, b = new Date(+a + (S.info.slot || 30) * 6e4), z = function(d){ return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); };
+    return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('Call with ' + (S.info.host || 'Robert') + ' (Local Lift Web)') +
+      '&dates=' + z(a) + '/' + z(b) + '&details=' + encodeURIComponent('A quick call about ' + S.info.biz + '. We\u2019ll call you. Questions: (985) 400-7595');
+  }
+  function done(who){
+    app.innerHTML = head + '<div class="done"><div class="check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1>You\u2019re <em>set</em>, ' + esc(who.split(' ')[0]) + '</h1>' +
+      '<div class="when"><b>' + esc(fmt(S.at, { weekday: 'short', month: 'short', day: 'numeric' })) + '</b>' + esc(fmt(S.at, { hour: 'numeric', minute: '2-digit' })) + ' Central &middot; ' + (S.info.slot || 30) + ' minutes<br><span style="color:var(--dim)">' + esc(S.info.host || 'Robert') + ' will call you then.</span></div>' +
+      '<a class="btn" href="' + gcal() + '" target="_blank" rel="noopener">Add to Google Calendar</a>' +
+      '<a class="btn ghost" href="tel:+19854007595">Need to change it? Call us</a></div>' + foot;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+})();
+</script>
+</body>
+</html>

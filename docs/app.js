@@ -5,7 +5,7 @@ var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, a
 var KIND_IN = { photoshoot: 'Photoshoot', sales_call: 'Sales call', site_visit: 'Site visit' }, KIND_OUT = { 'Photoshoot': 'photoshoot', 'Sales call': 'sales_call', 'Site visit': 'site_visit' };
 var CSTATE = { onboarding: 'Onboarding', building: 'Building', active: 'Active', paused: 'Paused', ended: 'Ended' };
 var FOOTER = ['Local Lift Web · (985) 400 7595', '586 Jessica Way, Covington, LA 70435', '', 'P.S. I’m a local web designer reaching out to offer my services. If you don’t want to hear from me again just reply stop and you won’t hear from me again.'];
-var LIGHT = 'call_sheet_at,call_attempts,call_outcome,call_answered_by,call_vm_at,call_next_at,call_next_why,call_dnc,research_requested_at,call_status,call_sheet_by,called_at,called_by,call_note,id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
+var LIGHT = 'reply_tag,reply_at,moment,moment_at,moment_note,call_sheet_at,call_attempts,call_outcome,call_answered_by,call_vm_at,call_next_at,call_next_why,call_dnc,research_requested_at,call_status,call_sheet_by,called_at,called_by,call_note,id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
 
 var D = {
   biz: [], idx: {}, TEAM: [], BOOK: [], CLIENTS: [], FEED: [], ALERTS: [], TIME: [], PAYOUTS: [], REV: [], SERIES: [], CATS: [],
@@ -34,7 +34,7 @@ function mapBiz(r, b){
   b.flag = !!r.delete_flag; b.flagBy = r.delete_flagged_by || null; b.touchedBy = r.contacted_by || null;
   b.replied = r.pipeline === 'replied' ? 'Replied' : null; b.step = r.outreach_step || 0; b.sentAt = ts(r.last_contact_at);
   b.assignee = r.assignee || null; b.lead = r.lead_type || 'local'; b.leadNote = r.lead_note || '';
-  b.resReq = ts(r.research_requested_at); b.sheetAt = ts(r.call_sheet_at); b.attempts = r.call_attempts || 0; b.outcome = r.call_outcome || null; b.answeredBy = r.call_answered_by || null; b.vmAt = ts(r.call_vm_at); b.nextAt = ts(r.call_next_at); b.nextWhy = r.call_next_why || null; b.dnc = !!r.call_dnc; b.call = r.call_status || null; b.sheetBy = r.call_sheet_by || null; b.calledAt = ts(r.called_at); b.calledBy = r.called_by || null; b.callNote = r.call_note || '';
+  b.resReq = ts(r.research_requested_at); b.sheetAt = ts(r.call_sheet_at); b.replyTag = r.reply_tag || null; b.replyAt = ts(r.reply_at); b.moment = r.moment || null; b.momentAt = ts(r.moment_at); b.momentNote = r.moment_note || ''; b.attempts = r.call_attempts || 0; b.outcome = r.call_outcome || null; b.answeredBy = r.call_answered_by || null; b.vmAt = ts(r.call_vm_at); b.nextAt = ts(r.call_next_at); b.nextWhy = r.call_next_why || null; b.dnc = !!r.call_dnc; b.call = r.call_status || null; b.sheetBy = r.call_sheet_by || null; b.calledAt = ts(r.called_at); b.calledBy = r.called_by || null; b.callNote = r.call_note || '';
   return b;
 }
 function upsertBiz(r){ var b = D.idx[r.id]; if (b) mapBiz(r, b); else { b = mapBiz(r); D.biz.push(b); D.idx[b.id] = b; } return b; }
@@ -109,7 +109,7 @@ async function loadRest(meId){
 }
 function mapInbox(x, o){ o = o || {}; o.pid = x.profile_id; o.email = x.email; o.status = x.status; o.auto = !!x.auto; o.warm = x.warm_start ? Date.parse(x.warm_start + 'T12:00:00') : null; o.seen = ts(x.last_seen); return o; }
 function mapOut(r, o){ o = o || {}; o.id = r.id; o.biz = r.business_id; o.sender = r.sender; o.to = r.to_email; o.subject = r.subject; o.body = r.body; o.step = r.step; o.status = r.status;
-  o.edited = !!r.edited; o.error = r.error || ''; o.at = ts(r.created_at); o.sentAt = ts(r.sent_at); o.variant = r.variant || ''; o.after = r.send_after ? (/^infinity$/i.test(r.send_after) ? Infinity : ts(r.send_after)) : null; return o; }
+  o.edited = !!r.edited; o.error = r.error || ''; o.at = ts(r.created_at); o.sentAt = ts(r.sent_at); o.variant = r.variant || ''; o.after = r.send_after ? (/^infinity$/i.test(r.send_after) ? Infinity : ts(r.send_after)) : null; o.auto = r.auto || null; o.autoWhy = r.auto_why || ''; return o; }
 
 /* ---------- real time ---------- */
 var SOON = null, DIRTY = false;
@@ -1351,6 +1351,7 @@ VIEWS.home = function(){
   var h = '<div class="uhead"><div class="udate"><i></i>' + d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }) + '</div><button class="uavbtn" type="button" data-go="me" aria-label="Me and settings">' + avHtml() + '</button></div>';
   h += '<h1 class="display uh1 hi">' + (hello() + ', ' + first(ME.name)).split(' ').map(function(w, i){ return '<span class="w" style="--i:' + i + '">' + esc(w) + '</span>'; }).join(' ') + '</h1>';
   h += '<div class="sunrise">' + scene(dayPart()) + '</div>';
+  if (work && typeof dayCard === 'function') h += dayCard();
   var T = [];
   if (can('clock')) T.push(task('clock', ME.clockIn ? 'On the clock' : 'Off the clock', ME.clockIn ? 'Since ' + hm(ME.clockIn) + ' · <span id="clockT">' + dur(ME.clockIn) + '</span>' : 'Clock in when you start work.',
     '<button class="btn sm ' + (ME.clockIn ? 'ghost' : 'flame') + '" data-act="clock" type="button">' + (ME.clockIn ? 'Clock out' : 'Clock in') + '</button>'));
@@ -1433,7 +1434,7 @@ function lrow(b){
   return '<div class="lrow" data-id="' + b.id + '"' + (sl ? ' data-sl="1"' : '') + (sr ? ' data-sr="1"' : '') + '>' +
     (sl ? '<div class="lunder ul" aria-hidden="true">Approve' + ic('send', 2.2) + '</div>' : '') + (sr ? '<div class="lunder ur" aria-hidden="true">' + ic('eyeoff', 2.2) + 'Ignore</div>' : '') +
     '<div class="lfront" data-act="biz" data-id="' + b.id + '" role="button" tabindex="0">' + wsIcon(b) +
-    '<span class="t"><b>' + esc(b.name) + crestOf(b) + '</b><small>' + tag + sub + '</small>' + (rqOn() && LV.why && LV.why[b.id] ? '<small class="lwhy">' + ic('spark', 2) + esc(LV.why[b.id]) + '</small>' : '') + '</span>' +
+    '<span class="t"><b>' + esc(b.name) + crestOf(b) + '</b><small>' + tag + sub + '</small>' + (b.moment && b.momentAt > Date.now() - 30 * 864e5 ? '<small class="lmom">' + ic('spark', 2) + esc(b.momentNote || MOMENT[b.moment] || '') + '</small>' : '') + (rqOn() && LV.why && LV.why[b.id] ? '<small class="lwhy">' + ic('spark', 2) + esc(LV.why[b.id]) + '</small>' : '') + '</span>' +
     (b.phone && ROLE !== 'viewer' ? '<a class="lcall" href="' + esc(telOf(b)) + '" data-act="call" aria-label="Call ' + esc(b.name) + '">' + ic('phone', 2) + '</a>' : '') + '</div></div>';
 }
 function leadsListHtml(list){
@@ -1592,6 +1593,7 @@ ACT.umore = function(a){
   if (own) it.push(row('assign', b.assignee ? 'Reassign' : 'Assign to someone', b.assignee ? 'Now: ' + esc(first(P(b.assignee).name)) : ''));
   if (can('work')) it.push(row('logcall', 'Log a call or visit', ''));
   if (can('book')) it.push(row('book', 'Book a call, visit or shoot', ''));
+  if (can('work') && b.status !== 'client') it.push(row('bklink', 'Send a booking link', 'They pick a time that works'));
   if (canClassify(b)) it.push(row('uignore', 'Ignore this lead', 'Hides it from your lists'));
   if (canClassify(b)) it.push(row('classify', realOwner() ? 'Delete or keep' : b.flag ? 'Remove deletion flag' : 'Flag for deletion', '', true));
   if (own) it.push(row('leadtype', b.lead === 'local' ? 'Not a lead (chain)' : 'Make it a local lead', ''));
@@ -1727,7 +1729,7 @@ function sendHtml(){
     var btn = o.status === 'review' ? '<button class="ock" data-act="obok" data-id="' + o.id + '" type="button" aria-label="Approve email to ' + esc(b.name || o.to) + '">' + ic('check', 2.4) + '</button>'
       : o.status === 'approved' ? '<button class="ock on" data-act="obback" data-id="' + o.id + '" type="button" aria-label="Approved. Move back to review">' + ic('check', 2.4) + '</button>'
       : '<span class="faint small">' + (o.status === 'sent' ? esc(ago(o.sentAt)) : esc(o.status)) + '</span>';
-    return '<div class="orow" style="--i:' + Math.min(i, 8) + '"><div class="grow" data-act="uob" data-id="' + o.id + '" role="button" tabindex="0"><div class="otop"><b>' + esc(b.name || o.to) + '</b><span>' + esc((/^call-/.test(o.variant) ? 'Cold call · ' : '') + stepLabel(o.step)) + (o.status === 'approved' && o.after === Infinity ? ' · waits for email ' + (o.step - 1) : o.status === 'approved' && o.after > Date.now() ? ' · sends ' + esc(day(o.after)) : '') + (isOwner() && o.sender !== ME.id ? ' · ' + esc(first(P(o.sender).name)) : '') + '</span></div>' +
+    return '<div class="orow" style="--i:' + Math.min(i, 8) + '"><div class="grow" data-act="uob" data-id="' + o.id + '" role="button" tabindex="0"><div class="otop"><b>' + esc(b.name || o.to) + '</b><span>' + (o.auto === 'spot' ? '<em class="oauto">Spot check</em> ' : o.auto === 'held' ? '<em class="oauto">' + esc(o.autoWhy) + '</em> ' : o.auto === 'auto' ? '<em class="oauto ok">Auto</em> ' : '') + esc((/^call-/.test(o.variant) ? 'Cold call · ' : '') + stepLabel(o.step)) + (o.status === 'approved' && o.after === Infinity ? ' · waits for email ' + (o.step - 1) : o.status === 'approved' && o.after > Date.now() ? ' · sends ' + esc(day(o.after)) : '') + (isOwner() && o.sender !== ME.id ? ' · ' + esc(first(P(o.sender).name)) : '') + '</span></div>' +
       '<div class="osub">' + esc(o.subject) + '</div><div class="obody">' + esc(parts[1] || parts[0] || '') + '</div></div>' + btn + '</div>'; }).join('') + '</div>';
 }
 ACT.obf = function(a){ OB.f = a.getAttribute('data-f'); rerender(); };
@@ -1743,9 +1745,9 @@ ACT.uob = function(a){
 ACT.uobdo = function(a, e){ var k = a.getAttribute('data-a'); if (k !== 'obedit') closeSheet('sheet'); ACT[k](a, e); };
 function repliesHtml(){
   if (!D.ALERTS.length) return emptyBox(ILL.done, 'No replies yet', 'Replies, assignments and bookings show up here.');
-  return '<div class="rlist">' + D.ALERTS.slice(0, 80).map(function(a, i){ var b = B(a.biz), hot = a.status === 'Replied';
+  return '<div class="rlist">' + D.ALERTS.slice(0, 80).map(function(a, i){ var b = B(a.biz), hot = a.status === 'Replied' || /Interested/.test(a.status || '');
     return '<div class="rcard' + (a.seen ? '' : ' unread') + '" style="--i:' + Math.min(i, 8) + '"><div class="rtop"><span class="mono' + (hot ? ' hot' : '') + '">' + esc(initials(b.name || a.status)) + '</span><div class="grow"><b>' + esc(b.name || a.status) + '</b><small>' + esc([a.status, b.town].filter(Boolean).join(' · ')) + '</small></div><time>' + esc(ago(a.at)) + '</time></div>' +
-      (a.text ? '<p>' + esc(a.text) + '</p>' : '') + '<div class="tbtns">' + (can('outreach') && a.kind === 'reply' ? '<button class="btn sm flame" data-act="ureply" data-id="' + a.id + '" type="button">Reply</button>' : '') +
+      (a.text ? '<p>' + esc(a.text) + '</p>' : '') + (a.kind === 'reply' && b.replyTag ? replyTagHtml(b) : '') + '<div class="tbtns">' + (a.kind === 'reply' && b.phone && /interested|question/.test(b.replyTag || '') ? '<a class="btn sm flame" href="' + esc(telOf(b)) + '" data-act="call">' + ic('phone', 2) + 'Call now</a>' : '') + (can('outreach') && a.kind === 'reply' ? '<button class="btn sm flame" data-act="ureply" data-id="' + a.id + '" type="button">Reply</button>' : '') +
       (b.id ? '<button class="btn sm ghost" data-act="biz" data-id="' + b.id + '" type="button">Open lead</button>' : '') + (a.seen ? '' : '<button class="btn sm ghost" data-act="seen" data-id="' + a.id + '" type="button">Mark read</button>') + '</div></div>'; }).join('') + '</div>';
 }
 
@@ -1769,6 +1771,8 @@ VIEWS.me = function(){
   if (seesMoney()) biz.push(merow('stripe', 'card', 'Stripe', ST.d && ST.d.ok ? money$(ST.d.available) : 'connect'), merow('clients', 'money', 'Clients and revenue', onbCount() ? onbCount() + ' onboarding' : 'only you'), merow('payouts', 'wallet', 'Payouts', ''));
   if (own && !seesMoney()) biz.push(merow('clients', 'users', 'Clients', onbCount() ? onbCount() + ' onboarding' : ''));
   biz.push(merow('campaign', 'sliders', 'Email campaign', D.camp ? 'running' : ''));
+  if (own) biz.push(merow('', 'check', 'Outbox rules', 'auto-send', 'rulesopen'));
+  if (ROLE === 'staff' || own) biz.push(merow('', 'cal', 'Google Calendar sync', '', 'calopen'));
   if (realOwner()) biz.push(merow('texts', 'text', 'Text messages', D.TPL.length ? String(D.TPL.length) : ''), merow('', 'photo', 'Photos inside the app', 'optional', 'mapskey'));
   if (ROLE === 'staff') biz.push(merow('leads', 'pin', 'My leads', ''));
   h += '<div class="mgrp"><div class="lab">Your business</div><div class="mlist">' + biz.join('') + '</div></div>';
@@ -1883,7 +1887,7 @@ function modeCard(){
 }
 function obRow(o){
   var b = B(o.biz), parts = String(o.body).split('\n\n'), preview = esc(parts[1] || parts[0] || '');
-  var tag = { review: '<span class="tag fl">To review</span>', approved: o.after === Infinity ? '<span class="tag wh">Waits for email ' + (o.step - 1) + '</span>' : o.after && o.after > Date.now() ? '<span class="tag wh">Sends ' + esc(day(o.after)) + '</span>' : '<span class="tag wh">Approved</span>', sending: '<span class="tag wh">Sending</span>', sent: '<span class="tag">Sent ' + esc(ago(o.sentAt)) + '</span>',
+  var tag = { review: o.auto === 'spot' ? '<span class="tag fl">Spot check</span>' : o.auto === 'held' ? '<span class="tag fl">Needs you: ' + esc(o.autoWhy) + '</span>' : '<span class="tag fl">To review</span>', approved: o.after === Infinity ? '<span class="tag wh">Waits for email ' + (o.step - 1) + '</span>' : o.after && o.after > Date.now() ? '<span class="tag wh">Sends ' + esc(day(o.after)) + '</span>' : '<span class="tag wh">Approved</span>', sending: '<span class="tag wh">Sending</span>', sent: '<span class="tag">Sent ' + esc(ago(o.sentAt)) + '</span>',
     cancelled: '<span class="tag dash">Cancelled</span>', skipped: '<span class="tag dash">Skipped' + (o.error ? ': ' + esc(o.error) : '') + '</span>', failed: '<span class="tag dash">Failed' + (o.error ? ': ' + esc(o.error) : '') + '</span>' }[o.status] || '';
   var btns = o.status === 'review' ? '<button class="btn sm flame" data-act="obok" data-id="' + o.id + '" type="button">Approve</button><button class="btn sm ghost" data-act="obedit" data-id="' + o.id + '" type="button">Edit</button><button class="btn sm ghost" data-act="obno" data-id="' + o.id + '" type="button">Cancel</button>'
     : o.status === 'approved' ? '<button class="btn sm ghost" data-act="obback" data-id="' + o.id + '" type="button">Back to review</button><button class="btn sm ghost" data-act="obno" data-id="' + o.id + '" type="button">Cancel</button>' : '';
@@ -2794,6 +2798,7 @@ function briefHtml(b){
   var r = resOf(b), o = ownerFirst(b), me = first(ME.name) || 'me', L = [], sg = (r && r.signals) || {};
   var h = '<div class="dname"><h2>' + esc(b.name) + crestOf(b, 1) + '</h2><small>' + esc([b.cat, b.town].filter(Boolean).join(' · ')) + '</small><div class="cbads">' + callBadges(b) + politePill(b) + '</div></div>';
   h += '<div class="downer' + (o ? '' : ' warn') + '">' + ic('users', 2) + (o ? '<span>Ask for <b>' + esc(b.owner.name) + '</b>' + (b.owner.src ? ' <small>(' + esc(b.owner.src) + ')</small>' : '') + '</span>' : '<span><b>Owner unknown.</b> Ask who the owner is and when they’re in.</span>') + '</div>';
+  if (b.moment && b.momentAt > Date.now() - 30 * 864e5) L.unshift('<b class="mom">' + esc(MOMENT[b.moment] || 'Timely') + '</b> ' + esc(b.momentNote || ''));
   if (r && r.summary) L.push(esc(r.summary));
   if (r && r.since) L.push('Open since ' + esc(r.since));
   if (sg.google_rating != null) L.push(Number(sg.google_rating).toFixed(1) + '★ on Google' + (sg.google_reviews ? ' from ' + fmtN(sg.google_reviews) + ' reviews' : ''));
@@ -2859,7 +2864,7 @@ function wrapHtml(b){
     (CS.obj.length ? '<div class="objans">' + CS.obj.map(function(k){ var o = OBJ.filter(function(x){ return x[0] === k; })[0]; return '<p><b>' + o[1] + '</b> ' + o[2] + '</p>'; }).join('') + '</div>' : '') + '</div>';
   if (CS.obj.indexOf('info') >= 0 && !b.email) h += '<div class="dq"><b>Their email</b><input class="txt" id="cEmail" type="email" inputmode="email" placeholder="name@business.com" autocomplete="off"></div>';
   if (pro) h += '<div class="dq"><b>Book it now?</b><div class="chips wrap">' + [['', 'Not yet'], ['sales_call', 'Meeting'], ['photoshoot', 'Photoshoot']].map(function(o){ return '<button type="button" class="chip' + ((CS.book ? CS.book.kind : '') === o[0] ? ' on' : '') + '" data-act="cbook" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' +
-    (CS.book ? '<input class="txt cdate" id="cBookAt" type="datetime-local" aria-label="When" value="' + esc(CS.book.at || '') + '">' : '') + '</div>';
+    (CS.book ? '<input class="txt cdate" id="cBookAt" type="datetime-local" aria-label="When" value="' + esc(CS.book.at || '') + '">' : '<button class="btn sm ghost" data-act="bklink" data-id="' + b.id + '" type="button" style="margin-top:8px">' + ic('cal', 2) + 'Text them my booking link</button>') + '</div>';
   h += cbChips(pro ? 'Call them back?' : 'Call back?');
   h += '<button class="btn flame block" data-act="csave" type="button" style="margin-top:14px">Save and next</button>';
   return h;
@@ -2937,6 +2942,147 @@ function csSummary(){
     '<p class="faint">' + m + ' minute' + (m === 1 ? '' : 's') + (callStreak() > 1 ? ' · ' + callStreak() + ' day streak' : '') + '</p>' +
     (mySheet().length ? '<button class="btn flame block" data-act="cstart" type="button">Keep going · ' + mySheet().length + ' left</button>' : '<button class="btn flame block" data-act="cgrab" type="button">Grab 25 more</button>') +
     '<button class="btn ghost block" data-go="calls" type="button" style="margin-top:10px">Back to calls</button></div>';
+}
+/* ============================== day: Start my day, reply tags, outbox rules, booking link, calendar sync, timely openers ============================== */
+var RTAG = { interested: ['Interested', 'hot'], question: ['Asked a question', 'hot'], not_now: ['Not right now · back in 60 days', ''], wrong_person: ['Wrong person', ''], not_interested: ['Not interested', 'dim'], stop: ['Asked to stop', 'dim'], reply: ['Replied', ''] };
+var MOMENT = { site_down: 'Website went down', domain_expiring: 'Domain expiring', just_opened: 'Just opened' };
+function replyTagHtml(b){
+  var t = RTAG[b.replyTag] || RTAG.reply;
+  return '<div class="rtag"><button type="button" class="chip ' + t[1] + '" data-act="rtagset" data-id="' + b.id + '" aria-label="Change what kind of reply this is">' + esc(t[0]) + ' <i>' + ic('chev', 2) + '</i></button>' +
+    (b.replyTag === 'wrong_person' && b.owner && b.owner.name ? '<small>Saved the owner: ' + esc(b.owner.name) + '</small>' : '') + '</div>';
+}
+ACT.rtagset = function(a){
+  var b = B(a.getAttribute('data-id'));
+  openSheet('<div class="eyebrow">' + esc(b.name) + '</div><h2>What kind of reply is it?</h2><p class="faint">The app sorted it by its words. Fix it if it guessed wrong.</p><div class="mlist">' +
+    ['interested', 'question', 'not_now', 'wrong_person', 'not_interested', 'stop'].map(function(k){ return '<button type="button" class="mrow" data-act="rtagpick" data-id="' + b.id + '" data-v="' + k + '"><span class="t"><b>' + esc(RTAG[k][0].split(' · ')[0]) + '</b></span>' + (b.replyTag === k ? ic('check', 2.4) : '') + '</button>'; }).join('') + '</div>', 'sheet');
+};
+ACT.rtagpick = async function(a){
+  var b = B(a.getAttribute('data-id')), k = a.getAttribute('data-v'), up = { reply_tag: k };
+  if (k === 'interested' || k === 'question') { up.call_next_at = new Date().toISOString(); up.call_next_why = 'callback'; if (k === 'interested') up.call_outcome = 'prospect'; }
+  if (k === 'not_now') { up.call_next_at = new Date(Date.now() + 60 * 864e5).toISOString(); up.call_next_why = 'warm'; }
+  if (await saveBiz(b, up, 'Sorted as ' + RTAG[k][0].split(' · ')[0].toLowerCase())) { closeSheet('sheet'); rerender(); }
+};
+
+/* ---------- Start my day: one queue for everything ---------- */
+function dayParts(){
+  var me = ME.id, own = isOwner();
+  var replies = D.ALERTS.filter(function(a){ var b = B(a.biz); return a.kind === 'reply' && !a.seen && b.id && (own || mineToo(b)) && b.replyTag !== 'stop' && b.replyTag !== 'not_interested'; });
+  var cbs = canCall() ? callbacksToday().length + mySheet().filter(function(b){ return b.nextWhy === 'callback'; }).length : 0;
+  var calls = canCall() ? D.biz.filter(goodNow).length : 0;
+  var rev = (typeof obPool === 'function' ? obPool() : []).filter(function(o){ return o.status === 'review'; }).length;
+  var book = D.BOOK.filter(function(k){ return k.at > Date.now() && k.at < dayStart(Date.now()) + 864e5 && (own || k.who === me); }).length;
+  return { replies: replies, cbs: cbs, calls: calls, rev: rev, book: book };
+}
+function dayCard(){
+  var p = dayParts(), n = p.replies.length + p.cbs + (p.rev ? 1 : 0);
+  var bits = [p.replies.length ? p.replies.length + ' repl' + (p.replies.length === 1 ? 'y' : 'ies') : '', p.cbs ? p.cbs + ' callback' + (p.cbs === 1 ? '' : 's') : '', p.calls ? Math.min(p.calls, 25) + (p.calls > 25 ? '+' : '') + ' to call' : '', p.rev ? p.rev + ' to approve' : '', p.book ? p.book + ' booked today' : ''].filter(Boolean);
+  return '<button type="button" class="daycard" data-go="day"><span class="dcic">' + ic('spark', 2.2) + '</span><span class="t"><b>Start my day</b><small>' + esc(bits.join(' · ') || 'Nothing waiting. Grab some calls.') + '</small></span>' + (n ? '<span class="dcn">' + n + '</span>' : '') + ic('chev', 2) + '</button>';
+}
+TABOF.day = 'home';
+var DAY = { i: 0 };
+VIEWS.day = function(){
+  var p = dayParts();
+  var steps = [
+    { k: 'replies', t: 'Answer replies', n: p.replies.length, s: p.replies.length ? 'Interested people first. Call or reply while it\u2019s fresh.' : 'No new replies.', go: '<button class="btn flame" data-act="dayreplies" type="button">Open replies</button>' },
+    { k: 'calls', t: 'Make your calls', n: p.cbs + Math.min(p.calls, 25), s: (p.cbs ? p.cbs + ' callback' + (p.cbs === 1 ? '' : 's') + ' first, then ' : '') + (p.calls ? 'businesses it\u2019s polite to call right now.' : 'nobody\u2019s polite to call right now.'), go: canCall() ? '<button class="btn flame" data-act="daycalls" type="button">' + ic('phone', 2) + 'Start calling</button>' : '' },
+    { k: 'approve', t: 'Approve emails', n: p.rev, s: p.rev ? 'Spot checks and anything the rules held back.' : 'Nothing waiting for you.', go: '<button class="btn flame" data-act="dayapprove" type="button">Open the Outbox</button>' },
+    { k: 'book', t: 'Today\u2019s bookings', n: p.book, s: p.book ? 'On your timeline with reminders.' : 'No meetings booked today yet.', go: '<button class="btn ghost" data-go="calendar" type="button">See the day</button>' }];
+  var h = '<button class="backlink" type="button" data-go="home">' + ic('back', 2.2) + 'Today</button><div class="uhead"><h1 class="display uh1">Your day</h1></div>';
+  h += '<div class="daysteps">' + steps.map(function(s, i){ var done = !s.n;
+    return '<div class="dstep' + (done ? ' done' : '') + '" style="--i:' + i + '"><span class="dsn">' + (done ? ic('check', 2.6) : i + 1) + '</span><div class="t"><b>' + s.t + (s.n ? ' <em>' + fmtN(s.n) + '</em>' : '') + '</b><small>' + esc(s.s) + '</small>' + (s.n && s.go ? '<div class="dsgo">' + s.go + '</div>' : '') + '</div></div>'; }).join('') + '</div>';
+  var mo = D.biz.filter(function(b){ return b.moment && b.momentAt > Date.now() - 30 * 864e5 && b.lead === 'local' && b.pipe !== 'skipped'; });
+  if (mo.length) h += '<div class="lab ulab">Timely openers</div><div class="mlist">' + mo.slice(0, 6).map(function(b){ return '<button type="button" class="mrow" data-act="biz" data-id="' + b.id + '"><span class="mi">' + ic('spark', 1.9) + '</span><span class="t"><b>' + esc(b.name) + '</b><small>' + esc(b.momentNote || MOMENT[b.moment] || '') + '</small></span>' + ic('chev', 2) + '</button>'; }).join('') + '</div>';
+  return h;
+};
+ACT.dayreplies = function(){ IV.tab = 'replies'; go('inbox'); };
+ACT.dayapprove = function(){ IV.tab = 'send'; OB.f = 'review'; go('inbox'); };
+ACT.daycalls = async function(a){ if (!mySheet().length) await ACT.cgrab(a); if (mySheet().length) { csNew(); go('dial'); } };
+
+/* ---------- Outbox rules ---------- */
+ACT.rulesopen = async function(){
+  var r = await sb.from('settings').select('value').eq('key', 'outbox_rules').maybeSingle(), v = (r.data && r.data.value) || { on: false, variants: [], spot: 10, need_owner: true };
+  var has = function(x){ return (v.variants || []).indexOf(x) >= 0; };
+  var held = D.OUT.filter(function(o){ return o.status === 'review' && o.auto === 'held'; }), spot = D.OUT.filter(function(o){ return o.status === 'review' && o.auto === 'spot'; }).length, auto = D.OUT.filter(function(o){ return o.auto === 'auto' && o.at > Date.now() - 7 * 864e5; }).length;
+  openSheet('<div class="eyebrow">Outbox rules</div><h2>Good emails send on their own</h2><p class="faint">Every 10 minutes the app checks waiting emails. If an email passes every check it\u2019s approved and goes out in sending hours. The rest wait for you with the reason.</p>' +
+    '<div class="mlist"><div class="mrow sw"><span class="t"><b>Rules on</b><small>' + auto + ' approved by the rules this week</small></span><label class="switch"><input type="checkbox" id="rOn"' + (v.on ? ' checked' : '') + '><span></span></label></div>' +
+    '<div class="mrow sw"><span class="t"><b>Research emails</b><small>The personal ones from the daily research</small></span><label class="switch"><input type="checkbox" id="rRes"' + (has('research') ? ' checked' : '') + '><span></span></label></div>' +
+    '<div class="mrow sw"><span class="t"><b>Cold call follow-ups</b><small>Voicemail, prospect, neutral and tip emails</small></span><label class="switch"><input type="checkbox" id="rCall"' + (has('call-') ? ' checked' : '') + '><span></span></label></div>' +
+    '<div class="mrow sw"><span class="t"><b>Owner name required</b><small>No name, no auto-send</small></span><label class="switch"><input type="checkbox" id="rOwn"' + (v.need_owner !== false ? ' checked' : '') + '><span></span></label></div></div>' +
+    '<div class="lab" style="margin:16px 2px 8px">Spot check</div><div class="chips">' + [[0, 'None'], [10, '1 in 10'], [20, '1 in 5']].map(function(c){ return '<button type="button" class="chip' + ((v.spot || 0) === c[0] ? ' on' : '') + '" data-act="rspot" data-v="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div>' +
+    '<p class="faint small" style="margin-top:12px">Every check: owner name known, no dashes, the address still matches the lead, a working mail server, not opted out, lead not hidden.</p>' +
+    (held.length || spot ? '<p class="small" style="margin-top:8px">' + (spot ? spot + ' spot check' + (spot === 1 ? '' : 's') + ' and ' : '') + held.length + ' held for a reason are waiting in the Outbox.</p>' : '') +
+    '<button class="btn flame block" data-act="rsave" type="button" style="margin-top:16px">Save rules</button>', 'sheet');
+  RS = v.spot || 0;
+};
+var RS = 10;
+ACT.rspot = function(a){ RS = +a.getAttribute('data-v'); each(document.querySelectorAll('[data-act="rspot"]'), function(x){ x.classList.toggle('on', x === a); }); };
+ACT.rsave = async function(){
+  var v = { on: $('rOn').checked, variants: [].concat($('rRes').checked ? ['research'] : [], $('rCall').checked ? ['call-'] : []), spot: RS, need_owner: $('rOwn').checked };
+  var r = await sb.from('settings').upsert({ key: 'outbox_rules', value: v, updated_at: new Date().toISOString() });
+  if (r.error) return toast(niceErr(r.error), true);
+  closeSheet('sheet'); toast(v.on ? 'Rules saved. They run every 10 minutes.' : 'Rules off. You approve every email.');
+};
+
+/* ---------- booking link ---------- */
+async function bookUrl(b){ var r = await sb.rpc('book_link', { b: b.id }); if (r.error) { toast(niceErr(r.error), true); return null; } return r.data; }
+ACT.bklink = async function(a){
+  var b = B(a.getAttribute('data-id')), u = await bookUrl(b); if (!u) return;
+  try { if (navigator.share && /Mobi/i.test(navigator.userAgent)) { await navigator.share({ title: 'Pick a time', url: u }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(u); toast('Booking link copied. Paste it in a text or email.'); } catch (e) { prompt('Booking link', u); }
+};
+
+/* ---------- Google Calendar sync (a small script in your own Google account) ---------- */
+ACT.calopen = async function(){
+  var r = await sb.from('cal_keys').select('at,last_sync').eq('profile_id', ME.id).maybeSingle(), k = r.data;
+  var st = k ? (k.last_sync && Date.parse(k.last_sync) > Date.now() - 30 * 6e4 ? '<span class="cpill ok">Synced ' + esc(ago(ts(k.last_sync))) + '</span>' : '<span class="cpill">' + (k.last_sync ? 'Last synced ' + esc(ago(ts(k.last_sync))) : 'Waiting for the first sync') + '</span>') : '';
+  openSheet('<div class="eyebrow">Google Calendar</div><h2>Bookings go on your calendar by themselves</h2>' + st +
+    '<p class="faint">A small script in your own Google account checks every 10 minutes. New bookings land on your calendar with a 30 minute reminder, and anything already on your calendar is never offered on your booking link.</p>' +
+    '<button class="btn flame block" data-act="calkey" type="button">' + (k ? 'Make a new key and script' : 'Set it up') + '</button>' + (k ? '<p class="faint small" style="margin-top:8px">Making a new key stops the old script until you paste the new one.</p>' : ''), 'sheet');
+};
+ACT.calkey = async function(a){
+  a.disabled = true; var r = await sb.rpc('cal_key_new'); a.disabled = false;
+  if (r.error) return toast(niceErr(r.error), true);
+  var code = calScript(r.data);
+  openSheet('<div class="eyebrow">Google Calendar · 2 minutes</div><h2>Paste this script</h2><ol class="calsteps">' +
+    '<li>On a computer signed in to the Google account with your calendar, open <b>script.google.com</b> and tap <b>New project</b>.</li>' +
+    '<li>Delete what\u2019s there, then paste the script below.</li>' +
+    '<li>Pick <b>setup</b> in the function menu at the top and press <b>Run</b>.</li>' +
+    '<li>Google asks for permission to use your calendar. Allow it. That\u2019s it, it runs every 10 minutes from now on.</li></ol>' +
+    '<button class="btn flame block" data-act="calcopy" type="button">' + ic('copy', 2) + 'Copy the script</button>' +
+    '<pre class="calcode" id="calCode">' + esc(code) + '</pre><p class="faint small">The script holds your private key. Don\u2019t share it.</p>', 'sheet');
+  CALCODE = code;
+};
+var CALCODE = '';
+ACT.calcopy = async function(){ try { await navigator.clipboard.writeText(CALCODE); toast('Script copied'); } catch (e) { var p = $('calCode'); if (p) { var s = window.getSelection(), rg = document.createRange(); rg.selectNodeContents(p); s.removeAllRanges(); s.addRange(rg); } toast('Select the script and copy it', true); } };
+function calScript(key){
+  return [
+    '// Local Lift Web: puts your app bookings on this Google Calendar and keeps your busy times off the booking link.',
+    "var KEY = '" + key + "';",
+    "var URL = 'https://hyxqxmdmwcqbaojjwldd.supabase.co/functions/v1/cal';",
+    'function setup() {',
+    '  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });',
+    "  ScriptApp.newTrigger('sync').timeBased().everyMinutes(10).create();",
+    '  sync();',
+    '}',
+    'function call_(body) {',
+    "  var r = UrlFetchApp.fetch(URL, { method: 'post', contentType: 'application/json', headers: { 'x-cal-key': KEY }, payload: JSON.stringify(body), muteHttpExceptions: true });",
+    "  return JSON.parse(r.getContentText() || '{}');",
+    '}',
+    'function sync() {',
+    '  var cal = CalendarApp.getDefaultCalendar(), now = new Date(), end = new Date(now.getTime() + 15 * 864e5);',
+    "  var busy = cal.getEvents(now, end).filter(function (e) { return !e.getTag('llw') && !e.isAllDayEvent(); })",
+    '    .map(function (e) { return [e.getStartTime().toISOString(), e.getEndTime().toISOString()]; });',
+    '  var j = call_({ busy: busy }), done = [];',
+    '  (j.bookings || []).forEach(function (b) {',
+    '    var ev = cal.createEvent(b.title, new Date(b.start), new Date(b.end), { description: b.description, location: b.location || "" });',
+    "    ev.setTag('llw', b.id); ev.addPopupReminder(30); done.push({ id: b.id, gcal: ev.getId() });",
+    '  });',
+    '  (j.cancel || []).forEach(function (c) {',
+    '    try { var ev = cal.getEventById(c.gcal); if (ev) ev.deleteEvent(); } catch (e) {}',
+    '    done.push({ id: c.id, cancelled: true });',
+    '  });',
+    '  if (done.length) call_({ done: done });',
+    '}'].join('\n');
 }
 /* ============================== kw: specific keywords for every business type ==============================
    One line per business type: Type|words and phrases people search for it, comma separated.
