@@ -3882,6 +3882,7 @@ function sxType(){
   var k = 0, c = 0, dir = 1, wait = 0;
   SXT = setInterval(function(){
     var el = $('lq'); if (!el) return clearInterval(SXT);
+    if (SXV) return;
     if (document.activeElement === el || el.value) { el.placeholder = base; return; }
     if (wait > 0) { wait--; return; }
     var s = SXE[k % SXE.length]; c += dir;
@@ -3891,20 +3892,53 @@ function sxType(){
   }, 60);
 }
 var SXV = null;
-function sxVoiceOk(){ return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
-ACT.sxvoice = function(a){
-  if (SXV) { try { SXV.stop(); } catch (e) {} return; }
-  var R = window.SpeechRecognition || window.webkitSpeechRecognition; if (!R) return toast('Voice search isn\u2019t available on this device', true);
-  var r = new R(); r.lang = 'en-US'; r.interimResults = true; r.maxAlternatives = 1; SXV = r;
-  var i = $('lq'), f = $('lSearch'); if (f) f.classList.add('listening'); if (i) { i.value = ''; i.placeholder = 'Listening\u2026'; }
-  r.onresult = function(e){ var t = ''; for (var k = 0; k < e.results.length; k++) t += e.results[k][0].transcript; var el = $('lq'); if (el) el.value = t; rqSet(t); };
-  r.onerror = function(e){ if (e.error === 'not-allowed') toast('Allow the microphone to search by voice', true); };
-  r.onend = function(){ SXV = null; var el = $('lq'), fm = $('lSearch'); if (fm) fm.classList.remove('listening'); if (el) { el.placeholder = 'Search leads'; if (el.value) { sxRemember(el.value); sxLog(el.value, 'voice'); } } SXF.focus = false; sxPaint(); };
-  try { r.start(); } catch (e) { SXV = null; if (f) f.classList.remove('listening'); }
+function sxVoiceOk(){
+  // iPhone home-screen apps hand speech to a recognizer that often never answers; the keyboard's own mic works there, so the button stays hidden
+  var ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var standalone = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  if (ios && standalone) return false;
+  return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+var SXVT = { stop: 0, kill: 0, live: 0, prev: '' };
+function sxVoiceEnd(keep){
+  clearTimeout(SXVT.stop); clearTimeout(SXVT.kill); clearTimeout(SXVT.live);
+  var r = SXV; SXV = null;
+  if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch (e) {} }
+  var el = $('lq'), fm = $('lSearch'); if (fm) fm.classList.remove('listening');
+  if (!el) return;
+  el.placeholder = 'Search leads';
+  if (!keep && !el.value && SXVT.prev) { el.value = SXVT.prev; }
+  var v = el.value.trim(); if (v !== (LV.q || '').trim()) rqSet(v);
+  if (v && keep) { sxRemember(v); sxLog(v, 'voice'); }
+  SXF.focus = false; sxPaint();
+}
+ACT.sxvoice = function(){
+  if (SXV) return sxVoiceEnd(true);   // second tap always stops, even if the recognizer stopped answering
+  var R = window.SpeechRecognition || window.webkitSpeechRecognition; if (!R) return toast('Voice search isn\u2019t available here. Use the mic on your keyboard.', true);
+  var r; try { r = new R(); } catch (e) { return toast('Voice search isn\u2019t available here. Use the mic on your keyboard.', true); }
+  r.lang = 'en-US'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1; SXV = r;
+  var i = $('lq'), f = $('lSearch'), heard = false; SXVT.prev = i ? i.value : '';
+  if (f) f.classList.add('listening'); if (i) { i.value = ''; i.placeholder = 'Listening\u2026'; }
+  r.onresult = function(e){ if (SXV !== r) return; heard = true; var t = '', fin = false;
+    for (var k = 0; k < e.results.length; k++) { t += e.results[k][0].transcript; if (e.results[k].isFinal) fin = true; }
+    var el = $('lq'); if (el) el.value = t;
+    clearTimeout(SXVT.live); SXVT.live = setTimeout(function(){ if (SXV === r) rqSet(t.trim()); }, 300);   // search a beat after the words settle, not on every word
+    if (fin) sxVoiceEnd(true); };
+  r.onerror = function(e){ if (SXV !== r) return; var w = e && e.error;
+    if (w === 'not-allowed' || w === 'service-not-allowed') toast('Voice search is blocked here. Use the mic on your keyboard.', true);
+    else if (w === 'no-speech') toast('Didn\u2019t catch that. Tap the mic and try again.');
+    else if (w === 'network') toast('Voice search needs a connection', true);
+    else if (w && w !== 'aborted') toast('Voice search stopped. Use the mic on your keyboard.', true);
+    sxVoiceEnd(heard); };
+  r.onend = function(){ if (SXV === r) sxVoiceEnd(heard); };
+  // never stay stuck listening: stop after 8 seconds, and clean up ourselves if the recognizer doesn't answer
+  SXVT.stop = setTimeout(function(){ if (SXV !== r) return; try { r.stop(); } catch (e) {} SXVT.kill = setTimeout(function(){ if (SXV === r) sxVoiceEnd(heard); }, 1500); }, 8000);
+  try { r.start(); } catch (e) { sxVoiceEnd(false); toast('Voice search isn\u2019t available here. Use the mic on your keyboard.', true); }
 };
 // wire the bar after the Leads page draws
 var sxAfterLeads = AFTER.leads;
 AFTER.leads = function(){
+  if (SXV) sxVoiceEnd(false);
   sxAfterLeads && sxAfterLeads();
   var i = $('lq'); if (!i) return; var lt;
   i.addEventListener('focus', function(){ SXF.focus = true; sxBuild(); sxPaint(); });
