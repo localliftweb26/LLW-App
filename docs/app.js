@@ -1433,11 +1433,11 @@ function lrow(b){
   return '<div class="lrow" data-id="' + b.id + '"' + (sl ? ' data-sl="1"' : '') + (sr ? ' data-sr="1"' : '') + '>' +
     (sl ? '<div class="lunder ul" aria-hidden="true">Approve' + ic('send', 2.2) + '</div>' : '') + (sr ? '<div class="lunder ur" aria-hidden="true">' + ic('eyeoff', 2.2) + 'Ignore</div>' : '') +
     '<div class="lfront" data-act="biz" data-id="' + b.id + '" role="button" tabindex="0">' + wsIcon(b) +
-    '<span class="t"><b>' + esc(b.name) + crestOf(b) + '</b><small>' + tag + sub + '</small></span>' +
+    '<span class="t"><b>' + esc(b.name) + crestOf(b) + '</b><small>' + tag + sub + '</small>' + (rqOn() && LV.why && LV.why[b.id] ? '<small class="lwhy">' + ic('spark', 2) + esc(LV.why[b.id]) + '</small>' : '') + '</span>' +
     (b.phone && ROLE !== 'viewer' ? '<a class="lcall" href="' + esc(telOf(b)) + '" data-act="call" aria-label="Call ' + esc(b.name) + '">' + ic('phone', 2) + '</a>' : '') + '</div></div>';
 }
 function leadsListHtml(list){
-  if (!list.length) return LV.q ? emptyBox(ILL.search, 'No matches', 'Try another name, town or business type.') :
+  if (!list.length) return LV.q ? emptyBox(ILL.search, 'No matches', 'Try another word, a town, or a business type like \u201cnails\u201d or \u201croofers\u201d.') :
     LV.tab === 'new' ? emptyBox(ILL.search, ROLE === 'staff' ? 'No new leads for you yet' : 'No new leads here', ROLE === 'staff' ? 'Robert assigns businesses to you, or sets your territory.' : 'Open the map to look in another area.', '<button class="btn flame" data-go="finder" type="button">Open the map</button>') :
     LV.tab === 'followup' ? emptyBox(ILL.done, 'No follow-ups', 'When you mark a lead contacted, it lands here.') :
     LV.tab === 'calls' ? emptyBox(ILL.done, 'No cold calls yet', 'Make a call sheet, call down the list, and every call lands here with its emails.', '<button class="btn flame" data-go="calls" type="button">Open call sheet</button>') : emptyBox(ILL.done, 'Nothing in this list', '');
@@ -1448,7 +1448,8 @@ VIEWS.leads = function(){
   var h = '<div class="uhead"><h1 class="display uh1" style="margin:0">Leads</h1><div class="row" style="gap:8px;flex-wrap:nowrap">' +
     (ROLE !== 'viewer' ? '<button class="ibtn' + (sh ? ' dot' : '') + '" type="button" data-go="calls" aria-label="Cold call sheet">' + ic('phone', 2) + '</button>' : '') + '<button class="ibtn" type="button" data-go="finder" aria-label="Map">' + ic('map', 2) + '</button><button class="ibtn' + (LV.ws !== 'all' || LV.f !== 'all' ? ' dot' : '') + '" type="button" data-act="lfilter" aria-label="Filter">' + ic('filter', 2) + '</button></div></div>';
   if (ROLE === 'viewer') h += lockMsg('Read-only.');
-  h += '<form class="usearch" id="lSearch" role="search">' + ic('search', 2) + '<input class="txt" id="lq" type="search" placeholder="Search, or ask: salons in Mandeville with no website" value="' + esc(LV.q) + '" aria-label="Search or filter leads" autocomplete="off" enterkeyhint="search"><button type="button" class="usx" data-act="rqclear" aria-label="Clear">' + ic('x', 2.2) + '</button></form>';
+  h += '<form class="usearch" id="lSearch" role="search">' + ic('search', 2) + '<input class="txt" id="lq" type="search" placeholder="Search leads" value="' + esc(LV.q) + '" aria-label="Search or filter leads" autocomplete="off" enterkeyhint="search"><button type="button" class="usx" data-act="rqclear" aria-label="Clear">' + ic('x', 2.2) + '</button>' +
+    (sxVoiceOk() ? '<button type="button" class="umic" data-act="sxvoice" aria-label="Search by voice">' + ic('mic', 2) + '</button>' : '') + '</form><div id="sxp" aria-live="polite"></div>';
   h += '<div id="lreq">' + rqBar() + '</div>';
   h += '<div class="useg' + (rq ? ' dim' : '') + '" role="tablist" aria-label="Lead lists">' + [['new', 'New'], ['followup', 'Follow-ups'], ['calls', 'Calls'], ['working', ROLE === 'staff' ? 'Mine' : 'Working']].map(function(t){
     return '<button type="button" role="tab" aria-selected="' + (LV.tab === t[0]) + '" class="' + (LV.tab === t[0] ? 'on' : '') + '" data-act="ltab" data-t="' + t[0] + '">' + t[1] + ' <span>' + fmtN(leadFilter(S[t[0]], t[0]).length) + '</span></button>'; }).join('') + '</div>';
@@ -2174,6 +2175,11 @@ function rqParse(text){
   var take = function(re, fn){ var m = s.match(re); if (!m) return false; s = s.replace(re, ' '); fn(m); return true; };
   var add = function(key, label, test){ for (var i = parts.length - 1; i >= 0; i--) if (parts[i].key === key) parts.splice(i, 1); parts.push({ key: key, label: label, test: test }); };
   take(/ (top|first|only|just) (\d{1,3}) /, function(m){ R.limit = +m[2]; add('lim', 'Top ' + m[2], function(){ return true; }); });
+  take(/ ((good|ok|okay|polite|best) (time )?to call( now)?|callable( now)?) /, function(){ add('pol', 'Good to call now', function(b){ return goodNow(b); }); });
+  take(/ call ?backs?( due)?( today)? /, function(){ add('cb', 'Callbacks', function(b){ return b.nextWhy === 'callback' && !b.dnc; }); });
+  take(/ prospects? /, function(){ add('pro', 'Prospects', function(b){ return b.outcome === 'prospect' && !b.dnc; }); });
+  take(/ (left (a )?voice ?mails?|voice ?mails?( left)?) /, function(){ add('vm', 'Voicemail left', function(b){ return !!b.vmAt; }); });
+  take(/ (dont call|do not call|dnc) /, function(){ add('dnc', 'Don\u2019t call', function(b){ return b.dnc; }); });
   take(/ (no|without|missing|dont have|doesnt have|lacks?|lacking|needs?|needing)( a| an| any)? (web ?sites?|sites?) /, function(){ add('ws', 'No website', function(b){ return b.ws === 'none'; }); }) ||
   take(/ (only (on )?facebook|facebook only|just facebook) /, function(){ add('ws', 'Facebook only', function(b){ return /facebook\.com/i.test(b.site || ''); }); }) ||
   take(/ (bad|weak|old|outdated|ugly|poor|slow|crappy|terrible|broken|low score)( web ?sites?| sites?)? /, function(){ add('ws', 'Weak website', function(b){ return b.ws === 'has' && b.q && b.q.score < 60; }); }) ||
@@ -2189,7 +2195,7 @@ function rqParse(text){
   take(/ (owner known|know(n)? (the )?owners?|owners? names?|with (an? )?owners? name) /, function(){ add('ow', 'Owner known', function(b){ return !!b.owner; }); });
   take(/ (not|never|un) ?(been )?(contacted|reached|touched|called|emailed) | (fresh|untouched|brand new|new leads?) /, function(){ add('st', 'Not contacted', function(b){ return !b.status && !b.call && b.pipe !== 'skipped'; }); }) ||
   take(/ (replied|replies|responded|wrote back|interested) /, function(){ add('st', 'Replied', function(b){ return !!b.replied; }); }) ||
-  take(/ (no answer|didnt answer|didnt pick up|voicemails?) /, function(){ add('st', 'No answer', function(b){ return b.call === 'noanswer'; }); }) ||
+  take(/ (no answer|didnt answer|didnt pick up) /, function(){ add('st', 'No answer', function(b){ return b.call === 'noanswer'; }); }) ||
   take(/ (talked( to| with)?|picked up|answered)( on (a |the )?(cold )?calls?)? /, function(){ add('st', 'Talked', function(b){ return b.call === 'answered'; }); }) ||
   take(/ on (my |the |a )?call sheets? /, function(){ add('st', 'On call sheet', function(b){ return b.call === 'sheet'; }); }) ||
   take(/ (cold ?called|cold calls?|called) /, function(){ add('st', 'Cold called', function(b){ return b.call === 'answered' || b.call === 'noanswer'; }); }) ||
@@ -2217,18 +2223,26 @@ function rqParse(text){
     if (s.indexOf(k) >= 0) { s = s.replace(k, ' '); hit.push(t); } else if (k2 !== k && s.indexOf(k2) >= 0) { s = s.replace(k2, ' '); hit.push(t); } });
   s.split(' ').forEach(function(w){ if (w.length < 4) return; var m = towns.filter(function(t){ return nrm(t).split(' ')[0] === w && nrm(t).indexOf(' ') > 0; }); if (m.length === 1 && hit.indexOf(m[0]) < 0) { hit.push(m[0]); s = s.replace(' ' + w + ' ', ' '); } });
   if (hit.length) add('town', hit.join(' or '), function(b){ return hit.indexOf(b.town) >= 0; });
-  // business types: plain words people use, then the categories the leads actually carry
-  var cats = rqCats(), ctests = [], clabels = [];
-  s = s.replace(/ real estate /, ' realtors ').replace(/ food trucks? /, ' trucks ').replace(/ auto (repair|shops?|body) /, ' auto ').replace(/ nail salons? /, ' nails ').replace(/ hair salons? /, ' hair ').replace(/ coffee shops? /, ' coffee ');
-  s.split(' ').forEach(function(w){ if (!w || RQ_STOP.indexOf(' ' + w + ' ') >= 0) return;
-    for (var i = 0; i < RQ_SYN.length; i++) if (RQ_SYN[i][0].test(w)) { ctests.push(RQ_SYN[i][1]); clabels.push(RQ_SYN[i][2]); s = s.replace(' ' + w + ' ', ' '); return; }
+  // business types: exact phrases first ("car wash" never means every car shop), then plain words, then the categories the leads carry
+  var cats = rqCats(), ctests = [], clabels = [], ws = s.split(' ').filter(function(w){ return w && RQ_STOP.indexOf(' ' + w + ' ') < 0; }), F = specFind(ws);
+  if (F.hits.length) {
+    var inter = F.hits.reduce(function(a, h){ return a === null ? h.cats.slice() : a.filter(function(c){ return h.cats.indexOf(c) >= 0; }); }, null);
+    var cset = inter.length ? inter : F.hits.reduce(function(a, h){ h.cats.forEach(function(c){ if (a.indexOf(c) < 0) a.push(c); }); return a; }, []);
+    R.catWords = [].concat.apply([], F.hits.map(function(h){ return h.words; }));
+    ctests.push({ test: function(c){ return cset.indexOf(c) >= 0; } });
+    clabels.push(F.hits.map(function(h){ return h.words.join(' '); }).join(inter.length ? ' ' : ' or '));
+    F.hits.forEach(function(h){ h.words.forEach(function(w){ s = s.replace(' ' + w + ' ', ' '); }); });
+  }
+  ws.forEach(function(w, i){ if (F.used[i]) return;
+    for (var k = 0; k < RQ_SYN.length; k++) if (RQ_SYN[k][0].test(w)) { ctests.push(RQ_SYN[k][1]); clabels.push(RQ_SYN[k][2]); s = s.replace(' ' + w + ' ', ' '); (R.catWords = R.catWords || []).push(w); return; }
     var stem = w.replace(/(ies)$/, 'y').replace(/(es|s)$/, ''); if (stem.length < 4) return;
-    var m = cats.filter(function(c){ return nrm(c).indexOf(stem) >= 0; });
-    if (m.length) { var set = m.slice(); ctests.push({ test: function(c){ return set.indexOf(c) >= 0; } }); clabels.push(w.charAt(0).toUpperCase() + w.slice(1)); s = s.replace(' ' + w + ' ', ' '); } });
-  if (ctests.length) add('cat', clabels.join(' or '), function(b){ return ctests.some(function(t){ return t.test(b.cat); }); });
+    var m = cats.filter(function(c){ return nrm(c).split(' ').some(function(x){ return x.indexOf(stem) === 0; }); });
+    if (m.length) { var set = m.slice(); ctests.push({ test: function(c){ return set.indexOf(c) >= 0; } }); clabels.push(w); s = s.replace(' ' + w + ' ', ' '); (R.catWords = R.catWords || []).push(w); } });
+  if (ctests.length) { var lab = clabels.join(' or '); add('cat', lab.charAt(0).toUpperCase() + lab.slice(1), function(b){ return ctests.some(function(t){ return t.test(b.cat); }); }); }
   // whatever is left is a name search
   var rest = s.split(' ').filter(function(w){ return w && w.length > 1 && RQ_STOP.indexOf(' ' + w + ' ') < 0 && !/^(website|websites|site|sites|email|emails|phone|leads?)$/.test(w); });
-  if (rest.length && parts.length) { var words = rest.slice(); add('q', '“' + rest.join(' ') + '”', function(b){ var t = nrm(b.name + ' ' + b.cat + ' ' + b.town); return words.every(function(w){ return t.indexOf(w) >= 0; }); }); }
+  // the rest goes to the keyword search: names, related words, typos
+  R.words = rest; if (rest.length) add('q', '“' + rest.join(' ') + '”', function(){ return true; });
   return R;
 }
 var RQC = { towns: null, cats: null, n: 0 };
@@ -2239,16 +2253,23 @@ function rqList(){
   var R = LV.req, S = leadSets(), base = [].concat(S.new, S.followup, S.calls, S.working);
   var ign = R.parts.some(function(p){ return p.label === 'Ignored'; });
   var r = base.filter(function(b){ if (!ign && b.pipe === 'skipped') return false; for (var i = 0; i < R.parts.length; i++) if (!R.parts[i].test(b)) return false; return true; });
+  var X = null; LV.why = {};
+  if (R.words && R.words.length) { X = sxSearch(R.words); R.loose = X.loose; R.dym = X.dym; LV.why = X.why; r = r.filter(function(b){ return X.score[b.id] != null; }); }
+  // a business type with no match falls back to searching names, so "wash" still finds "Wash Me Now"
+  if (!r.length && R.catWords && R.catWords.length && !R.relaxed) { var R2 = { parts: R.parts.filter(function(p){ return p.key !== 'cat'; }), words: (R.words || []).concat(R.catWords), sort: R.sort, limit: R.limit, relaxed: true }; var keep = LV.req; LV.req = R2; var r2 = rqList(); LV.req = keep; R.loose = r2.length > 0; return r2; }
   r.forEach(distOf);
   var wsRank = { none: 0, check: 1, wait: 2, has: 3 };
+  if (X && R.sort !== 'dist') { r.sort(function(a, b){ return X.score[b.id] - X.score[a.id] || !!b.replied - !!a.replied || (a.dist || 0) - (b.dist || 0); }); return R.limit ? r.slice(0, R.limit) : r; }
   r.sort(R.sort === 'dist' ? function(a, b){ return (a.dist == null ? 1e9 : a.dist) - (b.dist == null ? 1e9 : b.dist); } : function(a, b){ return !!b.replied - !!a.replied || wsRank[a.ws] - wsRank[b.ws] || (a.dist || 0) - (b.dist || 0); });
   return R.limit ? r.slice(0, R.limit) : r;
 }
 function rqBar(){
-  if (!rqOn()) return LV.q ? '' : '<div class="rqsug" aria-label="Try asking">' + ic('spark', 2) + RQ_EX.map(function(q){ return '<button type="button" class="chip" data-act="rqtry" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>';
-  var n = rqList().length;
+  if (!rqOn()) return '';
+  var n = rqList().length, R = LV.req;
   return '<div class="rqbar"><div class="rqn"><b>' + fmtN(n) + '</b> ' + (n === 1 ? 'lead matches' : 'leads match') + '<button type="button" class="rqx" data-act="rqclear">Clear</button></div><div class="chips wrap">' +
-    LV.req.parts.map(function(p){ return '<button type="button" class="chip on rqc" data-act="rqdrop" data-k="' + esc(p.key) + '" aria-label="Remove ' + esc(p.label) + '">' + esc(p.label) + ' <i>✕</i></button>'; }).join('') + '</div></div>';
+    LV.req.parts.map(function(p){ return '<button type="button" class="chip on rqc" data-act="rqdrop" data-k="' + esc(p.key) + '" aria-label="Remove ' + esc(p.label) + '">' + esc(p.label) + ' <i>✕</i></button>'; }).join('') + '</div>' +
+    (R.loose && n ? '<p class="rqnote">No lead matched every word, so these match some of them.</p>' : '') +
+    (!n && R.dym && R.dym.length ? '<p class="rqnote">Did you mean <button type="button" class="lnk" data-act="sxgo" data-q="' + esc(R.dym.join(' ')) + '">' + esc(R.dym.join(' ')) + '</button>?</p>' : '') + '</div>';
 }
 function rqSet(q){ LV.q = q; LV.req = rqParse(q); LV.n = 40; var i = $('lq'); if (i && i.value !== q) i.value = q; refreshLeads(); }
 ACT.rqtry = function(a){ var q = a.getAttribute('data-q'); if (view !== 'leads') { LV.q = q; LV.req = rqParse(q); LV.n = 40; go('leads'); } else rqSet(q); };
@@ -2822,7 +2843,7 @@ function stepHtml(b){
   if (s === 'who') return qBtns('Who answered?', [['cwho', 'Owner', 'flame', 'owner'], ['cwho', 'Staff', 'ghost', 'staff']]) + badRow();
   if (s === 'staff') return '<div class="dq"><b>Get the owner’s name and when they’re in</b><input class="txt" id="cOwner" placeholder="Owner’s name" value="' + esc(b.owner ? b.owner.name : '') + '" autocomplete="off"></div>' +
     cbChips('When should we call back?') + '<button class="btn flame block" data-act="csave" type="button" style="margin-top:12px">Save</button><div class="dsmall"><button class="lnk" data-act="cwho" data-v="owner" type="button">The owner got on after all</button></div>';
-  if (s === 'mood') return qBtns('How did it go?', [['cmood', 'Prospect', 'flame', 'prospect'], ['cmood', 'Neutral', 'ghost', 'neutral'], ['cmood', 'Not interested', 'ghost', 'not_interested'], ['cmood', 'Not happy to talk', 'ghost', 'unhappy']]) +
+  if (s === 'mood') return (b.owner ? '' : '<div class="dq"><b>Who did you talk to?</b><small>Their name helps every follow-up.</small><input class="txt" id="cOwner" placeholder="Owner\u2019s name" autocomplete="off" value="' + esc(CS.owner || '') + '"></div>') + qBtns('How did it go?', [['cmood', 'Prospect', 'flame', 'prospect'], ['cmood', 'Neutral', 'ghost', 'neutral'], ['cmood', 'Not interested', 'ghost', 'not_interested'], ['cmood', 'Not happy to talk', 'ghost', 'unhappy']]) +
     '<div class="dsmall"><button class="lnk danger" data-act="cdnc" type="button">They asked us not to call again</button></div>' + badRow();
   if (s === 'wrap') return wrapHtml(b);
   return '';
@@ -2857,7 +2878,7 @@ ACT.cno2 = function(){ CS.step = 'vmq'; paint(); };
 ACT.cvmno = function(){ CS.step = 'vmretry'; paint(); };
 ACT.cvm = async function(a){ var v = a.getAttribute('data-v') === '1'; a.disabled = true; var r = await save({ picked: false, voicemail: v }); if (r) { if (v) CS.n.vms++; next(); } };
 ACT.cwho = function(a){ CS.who = a.getAttribute('data-v'); CS.step = CS.who === 'staff' ? 'staff' : 'mood'; paint(); };
-ACT.cmood = function(a){ CS.out = a.getAttribute('data-v'); CS.step = 'wrap'; paint(); };
+ACT.cmood = function(a){ var o = $('cOwner'); if (o) CS.owner = o.value.trim(); CS.out = a.getAttribute('data-v'); CS.step = 'wrap'; paint(); };
 ACT.cobj = function(a){ var k = a.getAttribute('data-v'), i = CS.obj.indexOf(k); if (i >= 0) CS.obj.splice(i, 1); else CS.obj.push(k); keepInputs(paint); };
 ACT.cbook = function(a){ var k = a.getAttribute('data-v'); CS.book = k ? { kind: k, at: CS.book && CS.book.at || '' } : null; keepInputs(paint); };
 ACT.ccb = function(a){ CS.cbKey = a.getAttribute('data-v'); var p = $('cbPick'); if (p) p.value = ''; each(document.querySelectorAll('[data-act="ccb"]'), function(x){ x.classList.toggle('on', x === a); }); };
@@ -2869,12 +2890,12 @@ function cbTime(){
   if (k === 'am') return at(1, 9, 30); if (k === 'pm') return at(1, 14, 30); if (k === '3d') return at(3, 10, 0); if (k === 'wk') return at(7, 10, 0);
   return null;
 }
-ACT.cdnc = async function(a){ a.disabled = true; CS.dnc = true; var r = await save({ picked: true, who: CS.who || 'owner', outcome: 'unhappy', dnc: true }); if (r) next(); };
+ACT.cdnc = async function(a){ a.disabled = true; CS.dnc = true; var o = $('cOwner'), p = { picked: true, who: CS.who || 'owner', outcome: 'unhappy', dnc: true }; if (o && o.value.trim()) p.owner_name = o.value.trim(); var r = await save(p); if (r) next(); };
 ACT.cbad = async function(a){ a.disabled = true; var r = await save({ picked: CS.picked, bad: a.getAttribute('data-v') }); if (r) { CS.n.bad++; toast({ wrong: 'Wrong number noted. Research will look for the right one.', disconnected: 'Disconnected number noted. Research will look for a new one.', closed: 'Marked closed. It’s off every list.', has_site: 'Noted. We’ll check their website again.' }[a.getAttribute('data-v')]); next(); } };
 ACT.csave = async function(a){
   var b = csLead(); a.disabled = true;
   var p = { picked: true, who: CS.who, outcome: CS.who === 'staff' ? null : CS.out, objections: CS.obj, callback_at: cbTime() };
-  var on = $('cOwner'); if (on && on.value.trim()) p.owner_name = on.value.trim();
+  var on = $('cOwner'); if (on && on.value.trim()) p.owner_name = on.value.trim(); else if (CS.owner) p.owner_name = CS.owner;
   var em = $('cEmail'); if (em && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(em.value.trim())) { await saveBiz(b, { email: em.value.trim().toLowerCase(), email_source: 'Cold call' }); }
   if (CS.book) {
     var w = $('cBookAt'), at = w && w.value ? new Date(w.value) : null;
@@ -2917,6 +2938,835 @@ function csSummary(){
     (mySheet().length ? '<button class="btn flame block" data-act="cstart" type="button">Keep going · ' + mySheet().length + ' left</button>' : '<button class="btn flame block" data-act="cgrab" type="button">Grab 25 more</button>') +
     '<button class="btn ghost block" data-go="calls" type="button" style="margin-top:10px">Back to calls</button></div>';
 }
+/* ============================== kw: specific keywords for every business type ==============================
+   One line per business type: Type|words and phrases people search for it, comma separated.
+   A phrase only finds the types that list it, so "car wash" finds car washes and never repair shops.
+   Broad words (car, food, beauty, home) are listed on every type they fit, so a one word search still finds them all. */
+var KW_SPEC = `
+Real estate agent|realtor, real estate, real estate agent, agent, realty, homes for sale, buy a house, sell my house, listings, property, broker
+Real estate service|real estate, realty, property, homes, real estate office, brokerage
+Real estate investment|real estate investor, we buy houses, investment property, flipping
+Commercial real estate|commercial real estate, commercial property, office space, retail space, lease
+Property management|property management, property manager, rentals, rental homes, landlord, leasing
+Apartment|apartments, apartment complex, rentals, rent, leasing
+Escrow service|escrow, closing, title
+Appraisal service|appraisal, appraiser, home appraisal, valuation
+Home inspector|home inspection, home inspector, inspection
+Insurance agency|insurance, insurance agent, insurance agency, home insurance, auto insurance, car insurance, life insurance, coverage, policy
+Auto insurance|auto insurance, car insurance, insurance, coverage
+Life insurance|life insurance, insurance, coverage
+Hair salon|hair salon, hair, haircut, hair cut, hairstylist, stylist, color, highlights, balayage, blowout, extensions, salon, beauty
+Hair stylist|hairstylist, stylist, hair, haircut, color, salon, beauty
+Kids hair salon|kids haircut, kids hair, children haircut, hair, salon
+Beauty salon|beauty salon, beauty, salon, hair, makeup, glam
+Nail salon|nail salon, salon, nails, nail, manicure, mani, pedicure, pedi, mani pedi, gel, acrylic, acrylics, dip, dip powder, polish, nail tech, beauty
+Barber|barber, barbershop, barber shop, haircut, mens haircut, fade, taper, lineup, shave, beard, beard trim
+Mens grooming salon|mens grooming, barber, haircut, beard, shave
+Spa|spa, day spa, facial, facials, relax, pamper, beauty
+Day spa|day spa, spa, facial, facials, pamper, beauty
+Skin care and makeup|skin care, skincare, esthetician, facial, makeup, makeup artist, beauty
+Makeup artist|makeup artist, makeup, mua, bridal makeup, glam, beauty
+Waxing|waxing, wax, brazilian, eyebrow wax, brows, beauty
+Eyelash service|lashes, lash, eyelash extensions, lash lift, lash tech, beauty
+Threading service|threading, eyebrow threading, brows, beauty
+Tanning salon|tanning, tanning salon, tan, tanning bed, spray tan, beauty
+Spray tanning|spray tan, tanning, airbrush tan, beauty
+Hair removal|hair removal, laser hair removal, waxing, beauty
+Permanent makeup|permanent makeup, microblading, brows, beauty
+Personal or beauty service|beauty, personal care, salon
+Beauty supply store|beauty supply, hair products, wigs, braiding hair, beauty
+Hair supply store|hair supply, wigs, extensions, braiding hair
+Tattoo and piercing|tattoo, tattoos, tattoo shop, tattoo parlor, ink, piercing, piercings
+Tattoo|tattoo, tattoos, tattoo shop, ink
+Contractor|contractor, general contractor, construction, remodel, remodeling, renovation, home improvement, builder, home repair, home
+Building or construction service|construction, contractor, builder, commercial construction, home builder, remodel
+Building contractor|contractor, builder, construction, general contractor
+Builder|builder, home builder, custom homes, new construction, construction
+Home developer|home builder, developer, new homes, subdivision, custom homes, construction
+Altering and remodeling contractor|remodel, remodeling, renovation, contractor
+Kitchen remodeling|kitchen remodel, kitchen remodeling, kitchen, cabinets, countertops, remodel
+Bathroom remodeling|bathroom remodel, bath remodel, bathroom, shower, remodel
+Home service|home services, handyman, home repair, home
+Handyman|handyman, home repair, odd jobs, fix, repairs, home
+Carpenter|carpenter, carpentry, woodwork, trim, framing, decks
+Masonry concrete|masonry, concrete, brick, stone, driveway, slab, patio, foundation
+Paving contractor|paving, asphalt, driveway, parking lot, concrete
+Drywall service|drywall, sheetrock, plaster, patch
+Stucco service|stucco, plaster
+Tiling|tile, tiling, tile install, backsplash, shower tile
+Siding|siding, vinyl siding, hardie board
+Insulation installation|insulation, spray foam, attic insulation
+Waterproofing|waterproofing, foundation repair, leaks
+Demolition service|demolition, demo, tear down
+Excavation service|excavation, dirt work, land clearing, grading, site work
+Deck and railing sales service|decks, deck builder, railings, deck
+Patio covers|patio covers, patio, pergola, awning
+Roofing|roofing, roofer, roof, roof repair, new roof, shingles, metal roof, roof replacement, storm damage
+Gutter service|gutters, gutter cleaning, gutter install, seamless gutters
+Chimney sweep|chimney, chimney sweep, fireplace
+Hvac service|hvac, ac, a c, air conditioning, ac repair, air conditioner, heating, heater, furnace, heat pump, cooling, mini split, duct
+Hvac supplier|hvac supply, hvac parts, ac parts
+Commercial refrigeration|refrigeration, walk in cooler, freezer repair, ice machine
+Plumbing|plumber, plumbing, pipes, leak, water heater, drain, clogged drain, toilet, sewer, repipe
+Water softening equipment supplier|water softener, water treatment, water filter
+Water purification service|water filtration, water purification, water filter, drinking water
+Well drilling|well drilling, water well, well pump
+Electrician|electrician, electrical, electric, wiring, panel, breaker, outlets, lighting install, generator
+Generator installation repair|generator, generac, standby generator, backup power
+Solar installation|solar, solar panels, solar installer
+Lighting store|lighting, lights, lamps, fixtures, chandeliers
+Electrical supply store|electrical supply, wire, breakers
+Landscaping|landscaping, landscaper, landscape, yard, lawn, sod, mulch, flower beds, hardscape, outdoor
+Lawn service|lawn care, lawn service, mowing, lawn mowing, grass cutting, yard work, edging, yard
+Gardener|gardener, gardening, yard, garden
+Tree service|tree service, tree removal, tree trimming, stump grinding, arborist, tree
+Irrigation service|irrigation, sprinkler, sprinklers, sprinkler repair
+Landscape architect|landscape design, landscape architect
+Nursery and gardening store|nursery, garden center, plants, flowers, trees, shrubs, mulch, potting soil, garden
+Pest control service|pest control, exterminator, bugs, termites, roaches, ants, mosquito, rodent, mice, rats
+Home cleaning|house cleaning, home cleaning, maid, maids, cleaning lady, deep clean, move out cleaning, cleaning
+Cleaning service|cleaning, cleaners, cleaning service, maid, janitorial
+Janitorial service|janitorial, commercial cleaning, office cleaning, cleaning
+Office cleaning|office cleaning, commercial cleaning, janitorial, cleaning
+Carpet cleaning|carpet cleaning, rug cleaning, upholstery cleaning, steam clean
+Pressure washing|pressure washing, pressure wash, power washing, power wash, soft wash, house wash, driveway cleaning
+Window washing|window washing, window cleaning
+Junk removal and hauling|junk removal, hauling, haul away, trash removal, cleanout
+Dumpster rental|dumpster, dumpster rental, roll off
+Damage restoration|water damage, restoration, mold, flood damage, fire damage
+Fire and water damage restoration|water damage, fire damage, restoration, mold, flood
+Pool and hot tub service|pool service, pool repair, hot tub, spa repair, pool, pool cleaning
+Pool cleaning|pool cleaning, pool service, pool, pool maintenance
+Swimming pool|pool, swimming pool, pool builder
+Fence and gate sales service|fence, fencing, fence install, gate, privacy fence, wood fence
+Glass and mirror sales service|glass, mirrors, shower doors, window glass
+Windows installation|windows, window install, window replacement
+Window supplier|windows, window supplier
+Door sales service|doors, door install, front door
+Garage door service|garage door, garage door repair, garage door opener
+Cabinet sales service|cabinets, kitchen cabinets, cabinet maker, custom cabinets
+Countertop installation|countertops, granite, quartz, marble, counters
+Granite supplier|granite, countertops, stone
+Flooring contractor|flooring, floors, floor install, hardwood, vinyl plank, lvp, tile floor
+Flooring store|flooring, floors, carpet, hardwood, vinyl, tile
+Carpet store|carpet, flooring, rugs
+Painting|painter, painting, house painting, interior painting, exterior painting, paint, cabinet painting
+Shutters|shutters, storm shutters, plantation shutters
+Home window tinting|window tint, window tinting, home tint
+Security systems|security system, alarm, alarms, security cameras, cameras, home security
+Home security|home security, alarm, security cameras, cameras
+Security service|security guard, security, guards
+Key and locksmith|locksmith, locked out, keys, rekey, lock
+Appliance repair service|appliance repair, washer repair, dryer repair, fridge repair, refrigerator repair
+Appliance store|appliances, refrigerator, washer, dryer, stove
+Mover|movers, moving, moving company, relocation
+Self storage facility|storage, self storage, storage units, storage unit
+Storage facility|storage, storage units, self storage
+Boat storage facility|boat storage, storage
+Rv storage facility|rv storage, storage
+Restaurant|restaurant, food, eat, dining, dine in, lunch, dinner, takeout
+Seafood restaurant|seafood, seafood restaurant, fish, shrimp, oysters, crawfish, crab, boiled seafood, fried seafood, restaurant, food
+Cajun and creole restaurant|cajun, creole, gumbo, jambalaya, etouffee, crawfish, po boy, restaurant, food
+Mexican restaurant|mexican, mexican food, tacos, burritos, enchiladas, margaritas, tex mex, restaurant, food
+Taco restaurant|tacos, taco, mexican, restaurant, food
+Italian restaurant|italian, italian food, pasta, lasagna, restaurant, food
+Pizza restaurant|pizza, pizzeria, pizza delivery, restaurant, food
+American restaurant|american food, burgers, restaurant, food
+Burger restaurant|burgers, burger, hamburgers, cheeseburger, restaurant, food
+Sandwich shop|sandwich, sandwiches, subs, po boy, po boys, poboy, deli, lunch, food
+Delicatessen|deli, sandwiches, food
+Chicken restaurant|chicken, fried chicken, chicken tenders, restaurant, food
+Chicken wings restaurant|wings, chicken wings, restaurant, food
+Barbecue restaurant|bbq, barbecue, bar b q, smoked meat, brisket, ribs, pulled pork, restaurant, food
+Steakhouse|steakhouse, steak, steaks, restaurant, food
+Sushi restaurant|sushi, sushi bar, rolls, sashimi, japanese, restaurant, food
+Japanese restaurant|japanese, hibachi, sushi, ramen, restaurant, food
+Chinese restaurant|chinese, chinese food, takeout, restaurant, food
+Thai restaurant|thai, thai food, pad thai, restaurant, food
+Vietnamese restaurant|vietnamese, pho, banh mi, restaurant, food
+Asian restaurant|asian, asian food, restaurant, food
+Asian fusion restaurant|asian fusion, asian, restaurant, food
+Pan asian restaurant|asian, restaurant, food
+Korean restaurant|korean, korean bbq, restaurant, food
+Indian restaurant|indian, curry, restaurant, food
+Mediterranean restaurant|mediterranean, gyros, hummus, restaurant, food
+Lebanese restaurant|lebanese, mediterranean, hummus, restaurant, food
+Greek restaurant|greek, gyros, restaurant, food
+Middle eastern restaurant|middle eastern, shawarma, restaurant, food
+French restaurant|french, french food, restaurant, food
+Jamaican restaurant|jamaican, jerk chicken, caribbean, restaurant, food
+Honduran restaurant|honduran, latin, restaurant, food
+Peruvian restaurant|peruvian, latin, restaurant, food
+Cuban restaurant|cuban, latin, restaurant, food
+Latin american restaurant|latin, latin food, restaurant, food
+Spanish restaurant|spanish, tapas, restaurant, food
+Hawaiian restaurant|hawaiian, poke, restaurant, food
+Southern american restaurant|southern food, soul food, comfort food, restaurant, food
+Soul food|soul food, southern food, restaurant, food
+Comfort food restaurant|comfort food, home cooking, restaurant, food
+Breakfast and brunch restaurant|breakfast, brunch, pancakes, waffles, restaurant, food
+Diner|diner, breakfast, burgers, restaurant, food
+Buffet restaurant|buffet, all you can eat, restaurant, food
+Fast food restaurant|fast food, drive thru, drive through, restaurant, food
+Bar and grill restaurant|bar and grill, grill, burgers, wings, restaurant, bar, food
+Gastropub|gastropub, pub, restaurant, bar, food
+Hot dog restaurant|hot dogs, hot dog, restaurant, food
+Vegetarian restaurant|vegetarian, vegan, plant based, restaurant, food
+Health food restaurant|healthy food, health food, salads, bowls, restaurant, food
+Theme restaurant|restaurant, food
+Poke restaurant|poke, poke bowl, restaurant, food
+Acai bowls|acai, acai bowls, smoothie bowls, food
+Food truck stand|food truck, food trucks, truck, food
+Caterer|catering, caterer, event food, party food, food
+Food delivery service|food delivery, meal delivery, meal prep, food
+Food service|food service, catering, food
+Bakery|bakery, bakers, cakes, cake, cupcakes, cookies, bread, pastries, king cake, king cakes, dessert
+Cupcake shop|cupcakes, cupcake, cakes, bakery, dessert
+Donut shop|donuts, doughnuts, donut, kolaches, breakfast, dessert
+Dessert shop|desserts, dessert, sweets, treats
+Ice cream shop|ice cream, gelato, frozen custard, sundaes, dessert
+Shaved ice shop|snoballs, sno balls, snowballs, shaved ice, sno ball, dessert
+Frozen yogurt shop|frozen yogurt, froyo, dessert
+Candy store|candy, sweets, chocolate, fudge
+Coffee shop|coffee, coffee shop, cafe, espresso, latte, cold brew, iced coffee
+Cafe|cafe, coffee, breakfast, lunch, food
+Tea room|tea, tea room, high tea
+Bubble tea shop|boba, bubble tea, tea
+Smoothie juice bar|smoothies, smoothie, juice, juice bar, shakes, protein shakes, nutrition shakes
+Bar|bar, bars, drinks, nightlife, happy hour, cocktails, beer
+Cocktail bar|cocktail bar, cocktails, drinks, bar, nightlife
+Sports bar|sports bar, bar, watch the game, wings, beer
+Dive bar|dive bar, bar, beer
+Wine bar|wine bar, wine, bar
+Beer bar|beer bar, beer, craft beer, bar
+Pub|pub, bar, beer
+Lounge|lounge, bar, nightlife, drinks
+Hookah bar|hookah, hookah lounge, bar
+Cigar bar|cigar bar, cigars, bar
+Beer garden|beer garden, beer, bar
+Brewery|brewery, craft beer, beer, taproom
+Winery|winery, wine, wine tasting
+Dance club|club, nightclub, dancing, nightlife
+Tapas bar|tapas, bar, restaurant
+Liquor store|liquor store, liquor, wine, beer, spirits
+Beer wine spirits store|liquor, wine, beer, spirits
+Grocery store|grocery, groceries, grocery store, supermarket, market, food
+Asian grocery store|asian grocery, asian market, grocery
+Convenience store|convenience store, gas station, corner store, snacks
+Specialty foods store|specialty foods, gourmet, food
+Health food store|health food, organic, vitamins, natural foods
+Health market|health market, organic, natural foods
+Seafood market|seafood market, fresh seafood, shrimp, crawfish, fish market, seafood
+Fishmonger|fish market, fresh fish, seafood
+Butcher shop|butcher, meat market, meats, steaks
+Produce store|produce, fruits, vegetables, fresh produce
+Farmers market|farmers market, local produce, market
+Farm|farm, farms, local farm, produce, eggs, beef, u pick
+Herb and spice store|spices, herbs
+Food and beverage store|food, drinks
+Automotive repair|mechanic, auto repair, car repair, auto shop, repair shop, engine, check engine light, ac repair car, auto, car, vehicle
+Automotive service|auto service, car service, mechanic, auto, car
+Engine repair service|engine repair, mechanic, auto, car
+Transmission repair|transmission, transmission repair, auto, car
+Brake service and repair|brakes, brake repair, auto, car
+Oil change station|oil change, lube, auto, car
+Truck repair|truck repair, diesel mechanic, diesel, truck
+Motorcycle repair|motorcycle repair, bike repair, motorcycle
+Auto body shop|body shop, collision, collision repair, auto body, dent, paint, bumper, hail damage, auto, car
+Mobile dent repair|dent repair, paintless dent, hail damage, auto, car
+Auto glass service|windshield, windshield repair, auto glass, car glass, auto, car
+Auto detailing|detailing, detail, car detailing, auto detailing, mobile detailing, ceramic coating, interior cleaning, auto, car
+Car wash|car wash, carwash, hand wash, auto wash, wash, auto, car
+Car window tinting|window tint, window tinting, car tint, tint, auto, car
+Vehicle wrap|wraps, vehicle wrap, car wrap, auto, car
+Auto customization|custom cars, lift kits, wheels, rims, auto, car
+Auto restoration service|car restoration, classic cars, auto, car
+Auto upholstery|auto upholstery, car seats, upholstery
+Wheel and rim repair|rims, wheel repair, auto, car
+Car stereo store|car audio, car stereo, speakers, subwoofer, auto, car
+Car stereo installation|car audio, stereo install, auto, car
+Car inspection|inspection sticker, car inspection, brake tag, auto, car
+Tire dealer and repair|tires, tire shop, tire repair, flat tire, alignment, auto, car
+Tire shop|tires, tire shop, flat tire, auto, car
+Auto parts store|auto parts, car parts, parts, auto, car
+Truck parts and accessories|truck parts, truck accessories, truck
+Auto dealer|car dealer, dealership, car lot, new cars, used cars, auto, car, vehicle
+Used auto dealer|used cars, car lot, used car dealer, pre owned, buy here pay here, auto, car
+Vehicle dealer|dealer, dealership, vehicles, auto, car
+Truck dealer|truck dealer, trucks
+Commercial vehicle dealer|commercial trucks, work trucks
+Auto broker|car broker, auto, car
+Car buyer|we buy cars, sell my car, cash for cars, auto, car
+Motorcycle dealer|motorcycles, motorcycle dealer, harley, bikes
+Golf cart dealer|golf carts, golf cart dealer, golf cart
+Golf cart rental|golf cart rental, golf carts
+Recreational vehicle dealer|rv, rvs, campers, rv dealer
+Recreation vehicle repair|rv repair, camper repair
+Boat dealer|boats, boat dealer, boat sales
+Boat service|boat repair, boat service, outboard, marine mechanic, boat
+Boat parts store|boat parts, marine supply, boat
+Towing service|towing, tow truck, tow, roadside assistance, wrecker
+Vehicle rental service|car rental, rental car, truck rental
+Limo service|limo, limousine, party bus, car service
+Taxi service|taxi, cab, ride
+Attorney or law firm|lawyer, attorney, law firm, legal, law office
+Legal service|legal, lawyer, attorney, legal services
+Personal injury law|personal injury, accident lawyer, injury lawyer, car accident lawyer, lawyer, attorney
+Divorce and family law|divorce, family law, custody, child custody, divorce lawyer, lawyer, attorney
+Criminal defense law|criminal defense, criminal lawyer, defense attorney, lawyer, attorney
+Dui law|dui, dwi, dui lawyer, lawyer, attorney
+Bankruptcy law|bankruptcy, bankruptcy lawyer, lawyer, attorney
+Estate planning law|estate planning, wills, trusts, lawyer, attorney
+Wills trusts and probate|wills, trusts, probate, estate, lawyer, attorney
+Trusts|trusts, estate planning, wills
+Immigration law|immigration, immigration lawyer, visa, lawyer, attorney
+Employment law|employment lawyer, labor law, lawyer, attorney
+Business law|business lawyer, contracts, lawyer, attorney
+Real estate law|real estate lawyer, closing attorney, lawyer, attorney
+Tax law|tax lawyer, lawyer, attorney
+General litigation|litigation, lawyer, attorney
+Mediator|mediation, mediator
+Notary public|notary, notary public, notarize
+Court reporter|court reporter, deposition
+Bail bonds service|bail bonds, bail, bondsman
+Private investigation|private investigator, pi, investigator
+Accountant|accountant, cpa, accounting, taxes, tax prep, bookkeeping
+Tax service|tax prep, taxes, tax preparation, tax service, tax return
+Bookkeeper|bookkeeping, bookkeeper, accounting
+Payroll service|payroll, payroll service
+Billing service|billing, medical billing, invoicing
+Financial service|financial, finance, money, financial services
+Financial advising|financial advisor, financial planner, retirement planning, investing, wealth management
+Investment management company|investing, wealth management, investments
+Investing|investing, investments
+Mortgage broker|mortgage, mortgage broker, home loan, refinance, loan officer
+Mortgage lender|mortgage, home loan, lender, refinance
+Installment loans|loans, personal loans, installment loans
+Check cashing payday loans|payday loans, check cashing, cash advance
+Credit and debt counseling|credit repair, debt relief, credit counseling
+Debt relief service|debt relief, debt help
+Collection agency|collections, collection agency
+Pawn shop|pawn shop, pawn, pawnbroker, buy sell
+Gold buyer|gold buyer, sell gold, cash for gold
+Coin dealer|coins, coin dealer, bullion
+Gym|gym, fitness, workout, weights, fitness center, health club, 24 hour gym
+Sport or fitness facility|fitness, gym, sports, training facility
+Fitness trainer|personal trainer, trainer, personal training, fitness coach, workout
+Boot camp|boot camp, fitness classes, workout
+Pilates studio|pilates, reformer, fitness
+Yoga studio|yoga, hot yoga, yoga classes, fitness
+Martial arts club|martial arts, karate, taekwondo, jiu jitsu, bjj, mma, kickboxing, self defense
+Karate club|karate, martial arts
+Kickboxing club|kickboxing, boxing, martial arts
+Boxing class|boxing, boxing gym, fitness
+Rock climbing gym|climbing, rock climbing, bouldering
+Gymnastics center|gymnastics, tumbling, cheer
+Gymnastics club|gymnastics, tumbling
+Dance studio|dance, dance studio, dance classes, ballet, hip hop dance, tap, jazz
+Swimming instructor|swim lessons, swimming lessons
+Golf instructor|golf lessons, golf
+Golf course|golf course, golf, tee times
+Golf club|golf club, golf
+Country club|country club, golf, tennis, club
+Sports and recreation|sports, recreation, rec
+Sport league|league, sports league, youth sports
+Sports complex|sports complex, fields
+Party and event planning|event planner, party planner, party planning, events, party
+Event venue|event venue, venue, wedding venue, reception hall, party venue, banquet hall, events
+Wedding planning|wedding planner, wedding planning, weddings
+Event photography service|event photographer, wedding photographer, photography, photographer
+Party equipment rental|party rentals, tent rental, table rental, chairs, bounce house, party
+Party supply store|party supplies, balloons, party
+Bounce house rental|bounce house, moonwalk, inflatables, party
+Kids recreation and party|kids party, birthday party, kids fun
+Dj service|dj, wedding dj, party dj
+Photo booth rental|photo booth, party
+Event or party service|events, party
+Photography service|photographer, photography, photos, photoshoot, portraits, headshots, family photos
+Session photography service|photographer, portraits, photoshoot, family photos, senior photos
+Boudoir photography service|boudoir, photographer
+Videographer|videographer, video, wedding video
+Video film production|video production, videographer, film
+Flowers and gifts store|florist, flowers, flower shop, bouquets, arrangements, gifts, gift shop
+Florist|florist, flowers, flower shop, bouquets, arrangements, wedding flowers
+Gift shop|gift shop, gifts, souvenirs, boutique
+Womens clothing store|womens clothing, boutique, clothing, clothes, dresses, fashion
+Mens clothing store|mens clothing, clothing, clothes, menswear
+Childrens clothing store|kids clothes, childrens clothing, baby clothes, clothing
+Clothing store|clothing, clothes, apparel, fashion
+Fashion boutique|boutique, fashion, clothing, clothes
+Second hand clothing store|thrift, consignment, resale clothing, clothing
+Second hand store|thrift store, thrift, consignment, resale, used
+Bridal shop|bridal, wedding dresses, bridal shop
+Shoe store|shoes, shoe store, sneakers, boots
+Jewelry store|jewelry, jeweler, rings, engagement rings, necklaces, watches
+Fashion accessories store|accessories, purses, handbags
+Eyewear store|glasses, eyewear, sunglasses
+Uniform store|uniforms, scrubs
+T shirt printing service|t shirts, custom shirts, shirt printing, screen printing
+Screen printing service|screen printing, custom shirts, t shirts
+Custom t shirt store|custom shirts, t shirts
+Embroidery and crochet store|embroidery
+Sewing and alterations|alterations, tailor, sewing, hemming
+Tailor|tailor, alterations
+Dry cleaning|dry cleaning, dry cleaners, cleaners, laundry
+Laundromat|laundromat, laundry, coin laundry, wash and fold
+Laundry service|laundry, wash and fold, laundry service
+Shoe repair|shoe repair, cobbler
+Furniture store|furniture, furniture store, couches, sofas, beds, mattresses, home decor
+Home goods store|home goods, home decor, decor, gifts
+Home decor store|home decor, decor
+Mattress store|mattress, mattresses, beds
+Antique store|antiques, antique store, vintage, collectibles
+Art gallery|art gallery, art, artwork, paintings, artist
+Artist studio|artist, art studio, art
+Arts crafts and hobby store|crafts, craft store, hobby, art supplies
+Hobby shop|hobby shop, hobbies, models
+Framing store|framing, custom framing, frames
+Bookstore|bookstore, books, book store
+Comic books store|comics, comic books
+Toy store|toys, toy store, kids
+Video game store|video games, games
+Music and dvd store|music, records, vinyl
+Musical instrument store|music store, guitars, instruments
+Sporting goods store|sporting goods, sports equipment, sports store
+Outdoor store|outdoor gear, camping, hunting, fishing
+Hunting and fishing store|hunting, fishing, bait, tackle, outdoors
+Gun and ammo store|guns, gun store, ammo, firearms, gun shop
+Shooting range|shooting range, gun range, range
+Archery store|archery, bows
+Bike store|bikes, bicycles, bike shop, bike repair
+Hardware store|hardware, hardware store, tools
+Home improvement store|home improvement, hardware, building supplies
+Building supply store|building supplies, lumber, materials
+Lumber store|lumber, wood, building supplies
+Paint store|paint store, paint
+Kitchen and bath store|kitchen, bath, fixtures
+Tobacco shop|tobacco, smoke shop, cigars, cigarettes, vape
+Smoke and vape store|vape, vape shop, smoke shop, cbd, kratom
+Cannabis dispensary|cbd, dispensary, hemp, delta 8, thc
+Fireworks store|fireworks
+Pet store|pet store, pet supplies, pet food, pets
+Pet groomer|dog grooming, pet grooming, groomer, dog groomer, dog wash, pets
+Pet boarding|dog boarding, pet boarding, kennel, doggy daycare, dog daycare, pets
+Pet sitting|pet sitting, pet sitter, dog sitter, pets
+Dog walker|dog walker, dog walking, pets
+Dog trainer|dog training, dog trainer, obedience, puppy training, pets
+Pet training|dog training, pet training, pets
+Pet breeder|puppies, breeder, pets
+Animal or pet service|pets, pet services
+Animal rescue service|animal rescue, rescue, adopt a pet, adoption
+Animal shelter|animal shelter, shelter, adopt a pet
+Aquatic pet store|fish store, aquarium, fish tanks
+Horse trainer|horse training, horse trainer, horses
+Horseback riding service|horseback riding, trail rides, horses
+Equestrian facility|horses, horse boarding, equestrian, riding lessons, stables
+Horse boarding|horse boarding, stables, horses
+Livestock breeder|livestock, cattle, goats
+Livestock feed and supply store|feed store, livestock feed, farm supply
+Taxidermist|taxidermy, taxidermist
+Child care and day care|daycare, day care, childcare, child care, preschool, infant care, after school
+Kindergarten|kindergarten, preschool, school
+Tutoring service|tutoring, tutor, homework help, math tutor
+Private tutor|tutor, tutoring
+Test preparation|test prep, act prep, sat prep
+Educational service|education, learning, classes
+Education|education, school, learning
+Educational camp|summer camp, camp, kids camp
+Hotel|hotel, hotels, rooms, stay, lodging
+Motel|motel, rooms, lodging
+Lodging|lodging, rooms, stay, hotel, inn
+Bed and breakfast|bed and breakfast, b and b, bnb, inn, lodging
+Holiday rental home|vacation rental, airbnb, short term rental, rental home
+Guest house|guest house, lodging
+Cottage|cottage, rental
+Resort|resort, lodging
+Campground|campground, camping, rv park
+Marina|marina, boat slip, boat launch, docks, boats
+Fishing charter|fishing charter, fishing trip, fishing guide, charter, redfish, speckled trout
+Boat tour|boat tour, swamp tour, tours
+Tour operator|tours, tour, swamp tour
+Sightseeing tour agency|tours, sightseeing
+Travel service|travel agency, travel, vacations, trips
+Travel agent|travel agent, travel, vacations
+Dive store|scuba, diving
+Scuba diving center|scuba, diving
+Canoe and kayak hire service|kayak rental, kayaking, canoe
+Paddleboarding center|paddleboard, sup
+Marketing agency|marketing agency, marketing, digital marketing, social media marketing, seo, advertising
+Advertising agency|advertising, ads, marketing, advertising agency
+Internet marketing service|digital marketing, seo, online marketing, marketing
+B2b marketing consultant|marketing consultant, marketing
+Web designer|web design, website design, web designer, websites, website
+Graphic designer|graphic design, logo design, branding, designer
+Sign making|signs, sign shop, banners, signage
+Printing service|printing, print shop, business cards, flyers, banners
+Commercial printer|printing, commercial printing
+Print media|newspaper, magazine, print media
+Media news company|news, media
+Radio station|radio, radio station
+Publisher|publisher, publishing
+It service and computer repair|computer repair, it services, it support, laptop repair, pc repair, tech support
+Information technology company|it company, it services, technology
+It consultant|it consultant, it services
+Software development|software, app development, developers
+Computer store|computers, computer store
+Mobile phone store|cell phones, phone store
+Mobile phone repair|phone repair, cell phone repair, iphone repair, screen repair
+Telecommunications service|internet, phone service
+Internet service provider|internet, wifi, broadband
+Business consulting|business consultant, consulting, consultant
+Professional service|professional services
+Corporate or business office|office, corporate office
+B2b service|business services
+Employment agency|staffing, staffing agency, jobs, employment, temp jobs
+Temp agency|temp agency, staffing, jobs
+Engineering service|engineering, engineers, engineer
+Civil engineer|civil engineer, engineering
+Structural engineer|structural engineer, engineering
+Architect|architect, architecture, house plans
+Architectural designer|house plans, architectural design, drafting
+Interior design|interior design, interior designer, decorator, home staging
+Land surveying|surveyor, land survey, surveying
+Manufacturer|manufacturer, manufacturing, factory
+Industrial equipment manufacturer|industrial equipment, manufacturer
+Metal fabricator|metal fabrication, welding, fabrication, steel
+Steel fabricator|steel fabrication, welding
+Iron fabricator|iron work, welding
+Welder|welding, welder
+Machine shop|machine shop, machining, cnc
+Freight and cargo service|freight, shipping, trucking, cargo
+Freight forwarding agency|freight forwarding, shipping
+Shipping center|shipping, ups, fedex, packages, mailbox
+Courier and delivery service|courier, delivery
+Motor freight trucking|trucking, freight
+Travel and transportation|transportation, travel
+Funeral service|funeral home, funeral, funerals, memorial, burial
+Cremation service|cremation, funeral
+Church|church, churches, worship
+Civic organization|civic, nonprofit, club, organization
+Youth organization|youth, kids programs, nonprofit
+Veterans organization|veterans, vfw, american legion
+Community center|community center, rec center
+Art museum|museum, art museum, art
+History museum|museum, history
+Museum|museum
+Performing arts venue|theater, performing arts, shows
+Music venue|live music, music venue, concerts, shows
+Theatre venue|theater, theatre, plays, shows
+Theatrical production|theater, plays
+Arts and entertainment|entertainment, things to do
+Bowling alley|bowling, bowling alley
+Arcade|arcade, games
+Paintball|paintball
+Miniature golf course|mini golf, putt putt
+Roller skating rink|skating rink, roller skating
+Movie theater|movies, movie theater, cinema
+Escape room|escape room
+Paint and sip venue|paint and sip, painting class
+Paint your own pottery venue|pottery painting, pottery
+Shopping|shopping, shop, store, retail
+Shopping mall|mall, shopping center, shopping
+Warehouse club store|wholesale club, warehouse store
+Discount store|discount store, dollar store
+Flea market|flea market, market
+Office supply store|office supplies
+Electronics store|electronics, tvs
+Party supply store|party supplies, balloons
+Trophy store|trophies, awards, plaques
+Christmas tree store|christmas trees
+Rental service|rentals, equipment rental
+Machine and tool rental|tool rental, equipment rental
+Sport league|sports league
+`;
+var SPEC = (function(){
+  var cat = {}, idx = {};
+  function stem(w){ return w.length > 3 ? w.replace(/ies$/, 'y').replace(/(sh|ch|ss|x|z)es$/, '$1').replace(/([^s])s$/, '$1') : w; }
+  function key(s){ return nrm(s).split(' ').filter(Boolean).map(stem).join(' '); }
+  KW_SPEC.trim().split('\n').forEach(function(l){
+    var p = l.split('|'); if (p.length < 2) return; var c = p[0].trim(), terms = p[1].split(',').map(function(t){ return t.trim(); }).filter(Boolean);
+    cat[c] = terms;
+    terms.concat([c]).forEach(function(t){ var k = key(t); if (!k) return; (idx[k] = idx[k] || []); if (idx[k].indexOf(c) < 0) idx[k].push(c); });
+  });
+  return { cat: cat, idx: idx, key: key, stem: stem, max: 4 };
+})();
+// the specific words a business type is found by (plus anything the owner taught the search)
+function specTerms(c){ var t = (SPEC.cat[c] || []).slice(); Object.keys(SX.words || {}).forEach(function(w){ if ((SX.words[w] || []).indexOf(c) >= 0) t.push(w); }); return t; }
+// find business types named in a query, longest phrase first: "car wash" wins over "car"
+function specFind(words){
+  var used = {}, hits = [], i, n, k, st = words.map(SPEC.stem);
+  for (i = 0; i < words.length; i++) {
+    if (used[i]) continue;
+    for (n = Math.min(SPEC.max, words.length - i); n >= 1; n--) {
+      k = st.slice(i, i + n).join(' ');
+      var cats = SPEC.idx[k] || (n === 1 && SX.words && SX.words[words[i]] && SX.words[words[i]].length ? SX.words[words[i]] : null);
+      if (cats) { hits.push({ words: words.slice(i, i + n), cats: cats.slice() }); for (var j = i; j < i + n; j++) used[j] = 1; break; }
+    }
+  }
+  return { hits: hits, used: used };
+}
+/* ============================== search: keyword profiles, typo-proof ranking, suggestions, voice ==============================
+   Every lead gets a keyword profile built on the phone from its name, type, related words, town and status.
+   Searching is plain matching against that profile: instant and free. */
+IC.mic = IC.mic || '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>';
+// related words for each kind of business: [what the category says, extra words it should be found by]
+var KW = [
+  [/hair salon|hair stylist|kids hair|hair supply/i, 'hair salon stylist haircut cut color highlights blowout extensions beauty'],
+  [/beauty salon|beauty supply|personal or beauty|beauty product/i, 'beauty salon hair nails makeup lashes brows'],
+  [/nail/i, 'nails nail salon manicure mani pedicure pedi gel acrylic dip polish'],
+  [/barber|mens grooming/i, 'barber barbershop haircut fade shave beard grooming'],
+  [/\bspa\b/i, 'spa facial relax pamper beauty'],
+  [/skin care|makeup|waxing|eyelash|threading|tanning|spray tan|hair removal|permanent makeup|image consultant/i, 'beauty skincare esthetician facial makeup lashes brows wax tan'],
+  [/real estate|realt|property management|escrow|appraisal|home inspector|apartment|mobile home park/i, 'realtor realty agent broker homes houses property listings rentals'],
+  [/insurance/i, 'insurance agent agency coverage policy'],
+  [/contractor|construction|builder|home developer|remodel|carpent|handyman|masonry|concrete|paving|drywall|stucco|tiling|siding|insulation|waterproofing|demolition|excavation|deck|patio|home service/i, 'contractor construction builder remodel renovation home improvement repair trades'],
+  [/restaurant|diner|steakhouse|buffet|gastropub|\bcafe\b|food truck|soul food|acai|poke|tapas|food and drink|food service/i, 'restaurant food eat dining lunch dinner menu takeout'],
+  [/seafood|fishmonger|cajun|creole/i, 'seafood fish shrimp crawfish oysters crab boil cajun creole'],
+  [/mexican|taco|latin|honduran|peruvian|cuban|spanish/i, 'mexican tacos burritos latin'],
+  [/pizza|italian/i, 'pizza italian pasta'],
+  [/burger|hot dog|chicken|wings|fast food|sandwich|delicatessen|bagel/i, 'burgers sandwiches fast food quick lunch'],
+  [/sushi|japanese|chinese|thai|vietnamese|asian|korean|indian|mediterranean|lebanese|greek|middle eastern|french|jamaican|hawaiian/i, 'international cuisine asian ethnic'],
+  [/barbecue/i, 'bbq barbecue smoked brisket ribs'],
+  [/breakfast|brunch/i, 'breakfast brunch'],
+  [/bakery|donut|cupcake|dessert|ice cream|shaved ice|frozen yogurt|candy|cake/i, 'bakery sweets dessert cakes donuts treats snoballs'],
+  [/coffee|tea room|smoothie|juice|bubble tea/i, 'coffee cafe espresso latte tea smoothie juice drinks'],
+  [/\bbar\b|\bpub\b|lounge|brewery|winery|wine bar|cocktail|beer|tavern|dance club|hookah|cigar|strip club/i, 'bar drinks nightlife cocktails beer happy hour'],
+  [/caterer|catering|food delivery|bartender/i, 'catering caterer events party food'],
+  [/automotive|auto repair|auto body|tire|brake|transmission|oil change|engine repair|auto glass|auto detailing|car wash|window tint|auto customization|auto restoration|auto upholstery|wheel|dent repair|car stereo|vehicle wrap|car inspection|truck repair|motorcycle repair/i, 'auto car mechanic repair automotive tires brakes oil bodyshop detailing'],
+  [/auto dealer|vehicle dealer|truck dealer|motorcycle dealer|golf cart dealer|boat dealer|recreational vehicle|car buyer|auto broker|commercial vehicle|mobile home dealer/i, 'dealer dealership cars trucks vehicles sales'],
+  [/towing/i, 'towing tow truck roadside wrecker'],
+  [/attorney|\blaw\b|legal|mediator|court reporter|bail bonds|notary|private investigation|litigation|probate/i, 'lawyer attorney lawfirm legal'],
+  [/accountant|bookkeep|\btax|payroll|billing/i, 'accountant cpa taxes bookkeeping payroll'],
+  [/financ|mortgage|loan|investment|investing|trusts|credit|debt|check cashing|gold buyer|coin dealer|pawn|broker/i, 'finance money loans mortgage financial advisor investing'],
+  [/gym|fitness|pilates|yoga|martial|karate|kickboxing|boxing|boot camp|climbing|gymnastics|dance studio/i, 'gym fitness workout exercise training classes'],
+  [/hvac|air condition|heating|refrigeration/i, 'hvac ac aircon air conditioning heating cooling heatpump'],
+  [/plumb|water softening|water purification|well drilling|septic/i, 'plumber plumbing pipes waterheater drains'],
+  [/electric|generator|lighting|solar/i, 'electrician electrical wiring lights power'],
+  [/roof|gutter|chimney/i, 'roofer roofing roof shingles gutters'],
+  [/landscap|lawn|tree service|gardener|irrigation|nursery|forestry/i, 'landscaping landscaper lawn yard mowing trees garden'],
+  [/clean|janitorial|maid|pressure washing|window washing|junk removal|dumpster|restoration/i, 'cleaning cleaners maid janitorial pressurewashing'],
+  [/pest/i, 'pest control exterminator bugs termites'],
+  [/pool|hot tub|swimming/i, 'pool poolservice swimming'],
+  [/\bpet|dog|animal|groom|boarding|aquatic|horse|equestrian|livestock|taxidermist/i, 'pets dog cat grooming groomer boarding animals'],
+  [/photo|videograph|video film|boudoir/i, 'photographer photography photos pictures video'],
+  [/flower|florist/i, 'florist flowers bouquets arrangements gifts'],
+  [/clothing|boutique|fashion|apparel|shoe store|bridal|lingerie|swimwear|hat store|uniform|t shirt|accessories|jewelry|eyewear|sunglasses/i, 'boutique clothing clothes fashion apparel shop'],
+  [/store|shop\b|market|mall|outlet|retail|supply/i, 'shop store retail'],
+  [/event|party|wedding|venue|festival|bounce house|dj service|photo booth|kids recreation/i, 'events party venue wedding rentals celebration'],
+  [/hotel|motel|lodging|lodge|\binn\b|bed and breakfast|holiday rental|guest house|cottage|resort|campground/i, 'hotel lodging stay rooms vacation rental bnb'],
+  [/child care|day care|kindergarten|tutor|educat|school|camp|test prep|youth/i, 'kids children daycare school tutoring learning education'],
+  [/church|religious|spiritual/i, 'church faith ministry'],
+  [/tattoo|piercing/i, 'tattoo piercing ink'],
+  [/mover|moving|storage|shipping|freight|courier|packing|delivery|trucking/i, 'moving movers storage shipping delivery'],
+  [/marketing|advertising|web designer|graphic design|sign making|printing|print media|media|publisher/i, 'marketing advertising design printing signs agency'],
+  [/it service|computer|software|information technology|internet|telecom|phone repair|mobile phone|it consultant/i, 'it tech computer repair software'],
+  [/fence|gate|glass|mirror|window|door|cabinet|countertop|flooring|carpet|kitchen|bath|shutters|paint|granite/i, 'homeimprovement install repair remodel'],
+  [/boat|marina|fishing|dive|kayak|paddleboard|flyboard|scuba/i, 'boats fishing marina charter water'],
+  [/farm|produce|agricultur|dairy|grain/i, 'farm fresh produce local'],
+  [/\bart\b|gallery|museum|theatre|theater|performing|music venue|comedy|opera|pottery|paint and sip/i, 'arts entertainment gallery music theater'],
+  [/golf|bowling|arcade|skating|paintball|batting|shooting range|race track|sky diving|trampoline|escape/i, 'fun recreation entertainment activities'],
+  [/security|locksmith|alarm/i, 'security locks alarms cameras'],
+  [/funeral|cremation|monument/i, 'funeral memorial'],
+  [/tailor|sewing|alteration|dry clean|laundr|shoe repair/i, 'alterations tailor drycleaning laundry'],
+  [/liquor|spirits|tobacco|smoke|vape|cannabis/i, 'liquor tobacco smoke vape']];
+var SX = { n: -1, at: 0, docs: [], vocab: null, words: {}, wordsAt: 0, cache: {}, cats: null };
+var SXW = [10, 6, 5, 4, 3, 1.5]; // name, type, related words, place, status, report
+function sxTok(s){ return nrm(s).split(' ').filter(function(w){ return w.length > 0; }); }
+// specific words for the type; the broad groups only cover types the specific list doesn't have yet
+function catKw(cat){ if (SPEC.cat[cat]) return specTerms(cat).join(' '); var out = []; KW.forEach(function(k){ if (k[0].test(cat || '')) out.push(k[1]); });
+  Object.keys(SX.words).forEach(function(w){ if ((SX.words[w] || []).indexOf(cat) >= 0) out.push(w); }); return out.join(' '); }
+function sxTags(b){
+  var r = resOf(b), t = [b.ws === 'none' ? 'nosite nowebsite' : b.ws === 'has' ? (b.q && b.q.score < 60 ? 'weak website' : 'website') : 'website'];
+  if (b.email) t.push('email'); if (b.phone) t.push('phone'); if (b.ig) t.push('instagram'); if (b.fb) t.push('facebook');
+  if (r) { t.push('researched report'); if (r.verified) t.push('verified legit'); if (r.hot) t.push('hot'); }
+  if (b.outcome) t.push(CALL_OUT[b.outcome]); if (b.vmAt) t.push('voicemail'); if (b.nextWhy === 'callback') t.push('callback');
+  if (b.call === 'answered' || b.call === 'noanswer') t.push('called');
+  if (b.status) t.push(b.status === 'followup' ? 'followup' : b.status); if (b.replied) t.push('replied');
+  return t.join(' ');
+}
+function sxBuild(force){
+  if (!force && SX.vocab && SX.n === D.biz.length && Date.now() - SX.at < 6e4) return;
+  var vocab = Object.create(null), docs = [];
+  D.biz.forEach(function(b, i){
+    var r = resOf(b), name = sxTok(b.name), F = [
+      name.concat([name.join('')]),
+      sxTok(b.cat),
+      sxTok(catKw(b.cat)),
+      sxTok([b.town, b.zip, b.address].join(' ')),
+      sxTok(sxTags(b)),
+      sxTok([b.owner && b.owner.name, r && r.summary].join(' '))];
+    docs.push({ b: b, cat: sxTok(b.cat) });
+    F.forEach(function(toks, f){ toks.forEach(function(t){ if (t.length < 2 && f) return; var e = vocab[t] || (vocab[t] = []); var l = e[e.length - 1]; if (!(l && l[0] === i && l[1] <= f)) e.push([i, f]); }); });
+  });
+  SX.vocab = vocab; SX.docs = docs; SX.n = D.biz.length; SX.at = Date.now(); SX.cache = {}; SX.cats = null;
+  if (Date.now() - SX.wordsAt > 3e5) { SX.wordsAt = Date.now(); sb.from('search_words').select('word,cats').then(function(r){ if (r.error || !r.data) return; var o = {}; r.data.forEach(function(x){ o[x.word] = x.cats || []; }); var ch = JSON.stringify(o) !== JSON.stringify(SX.words); SX.words = o; if (ch) { SX.at = 0; if (view === 'leads' && rqOn()) refreshLeads(); } }); }
+}
+function dl(a, b, max){
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  var pp = null, p = [], c, i, j, lo;
+  for (j = 0; j <= b.length; j++) p[j] = j;
+  for (i = 1; i <= a.length; i++) {
+    c = [i]; lo = i;
+    for (j = 1; j <= b.length; j++) {
+      c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (pp && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) c[j] = Math.min(c[j], pp[j - 2] + 1);
+      if (c[j] < lo) lo = c[j];
+    }
+    if (lo > max) return max + 1;
+    pp = p; p = c;
+  }
+  return p[b.length];
+}
+// every vocabulary word a typed word could mean, with how good the match is
+function sxMatch(q){
+  if (SX.cache[q]) return SX.cache[q];
+  var out = [], st = q.replace(/(ies)$/, 'y').replace(/([^s])s$/, '$1'), max = q.length >= 8 ? 2 : q.length >= 4 ? 1 : 0;
+  for (var v in SX.vocab) {
+    var m = 0;
+    if (v === q) m = 1; else if (v === st || v.replace(/([^s])s$/, '$1') === st) m = .95;
+    else if (q.length >= 2 && v.indexOf(q) === 0) m = .85;
+    else if (q.length >= 4 && v.length > q.length && v.indexOf(q) > 0) m = .55;
+    else if (max && dl(q, v, max) <= max) m = .6;
+    if (m) out.push([v, m]);
+  }
+  // close spellings only help when the word itself isn't found
+  var strong = out.filter(function(x){ return x[1] >= .85; });
+  return (SX.cache[q] = strong.length ? strong : out);
+}
+function sxSearch(words){
+  sxBuild();
+  var all = null, best = {}, miss = [];
+  words.forEach(function(w){
+    var sc = {}, hit = sxMatch(w);
+    if (!hit.length) miss.push(w);
+    hit.forEach(function(h){ (SX.vocab[h[0]] || []).forEach(function(e){ var s = SXW[e[1]] * h[1]; if (!sc[e[0]] || sc[e[0]][0] < s) sc[e[0]] = [s, e[1], h[0], h[1]]; }); });
+    best[w] = sc;
+    all = all === null ? Object.keys(sc) : all.filter(function(i){ return sc[i]; });
+  });
+  var loose = false;
+  if (!all || !all.length) { loose = words.length > 1; all = loose ? Object.keys(words.reduce(function(o, w){ Object.keys(best[w]).forEach(function(i){ o[i] = 1; }); return o; }, {})) : []; }
+  var score = {}, why = {}, catN = {}; sxCats().cats.forEach(function(c){ catN[c[0]] = c[1]; });
+  all.forEach(function(i){
+    var d = SX.docs[i], s = 0, y = null;
+    words.forEach(function(w){ var x = best[w][i]; if (!x) return; s += x[0];
+      if (!y && x[3] === .6) y = 'Close match for \u201c' + w + '\u201d';
+      else if (!y && x[1] === 2 && x[3] >= .85) y = w + ' \u2192 ' + d.b.cat; });
+    score[d.b.id] = s + (resOf(d.b) ? 1 : 0) + Math.log(1 + (catN[d.b.cat] || 0)) / 20; if (y) why[d.b.id] = y;
+  });
+  var dym = miss.map(function(w){ var lim = w.length >= 7 ? 2 : 1, bst = null, bd = lim + 1; if (w.length < 4) return null;
+    for (var v in SX.vocab) { if (v.length < 3 || SX.vocab[v].length < 2) continue; var x = dl(w, v, lim); if (x < bd) { bd = x; bst = v; } } return bst; }).filter(Boolean);
+  return { score: score, why: why, loose: loose, dym: dym };
+}
+
+/* ---------- the dropdown under the search bar ---------- */
+var SXF = { focus: false, t: 0 };
+function sxRecent(){ try { return JSON.parse(localStorage.getItem('llw_recent_q') || '[]'); } catch (e) { return []; } }
+function sxRemember(q){ q = String(q || '').trim(); if (q.length < 2) return; try { var r = sxRecent().filter(function(x){ return x.toLowerCase() !== q.toLowerCase(); }); r.unshift(q); localStorage.setItem('llw_recent_q', JSON.stringify(r.slice(0, 8))); } catch (e) {} }
+function sxCats(){ if (!SX.cats) { var o = {}, t = {}; D.biz.forEach(function(b){ if (b.lead !== 'local' || b.pipe === 'skipped') return; if (b.cat) o[b.cat] = (o[b.cat] || 0) + 1; if (b.town) t[b.town] = (t[b.town] || 0) + 1; });
+  SX.cats = { cats: Object.keys(o).filter(function(k){ return !/^(other|geographic entities|services and business)$/i.test(k); }).map(function(k){ return [k, o[k]]; }).sort(function(a, b){ return b[1] - a[1]; }), towns: Object.keys(t).map(function(k){ return [k, t[k]]; }).sort(function(a, b){ return b[1] - a[1]; }) }; } return SX.cats; }
+function sxChip(q, label, n, cls){ return '<button type="button" class="chip' + (cls ? ' ' + cls : '') + '" data-act="sxgo" data-q="' + esc(q) + '">' + esc(label) + (n != null ? ' <span>' + fmtN(n) + '</span>' : '') + '</button>'; }
+function sxPanel(){
+  var q = ($('lq') || {}).value || '';
+  if (!SXF.focus) return '';
+  if (!q.trim()) {
+    var picks = [], n;
+    if (canCall()) { n = callbacksToday().length; if (n) picks.push(sxChip('callbacks', 'Callbacks due', n, 'pick')); }
+    n = D.biz.filter(function(b){ var r = resOf(b); return r && r.hot && r.verified; }).length; if (n) picks.push(sxChip('hot verified', 'Hot and verified', n, 'pick'));
+    n = D.biz.filter(goodNow).length; if (n) picks.push(sxChip('good to call now', 'Good to call now', n, 'pick'));
+    n = D.biz.filter(function(b){ return b.outcome === 'prospect' && !b.dnc && b.status !== 'client'; }).length; if (n) picks.push(sxChip('prospects', 'Prospects', n, 'pick'));
+    n = D.biz.filter(function(b){ return b.replied; }).length; if (n) picks.push(sxChip('replied', 'Replied', n, 'pick'));
+    var rec = sxRecent(), C = sxCats(), h = '';
+    if (picks.length) h += '<div class="sxsec"><div class="lab">Smart picks</div><div class="chips wrap">' + picks.join('') + '</div></div>';
+    if (rec.length) h += '<div class="sxsec"><div class="lab">Recent<button type="button" class="lnk" data-act="sxforget">Clear</button></div><div class="sxrec">' + rec.slice(0, 5).map(function(x){ return '<button type="button" class="sxr" data-act="sxgo" data-q="' + esc(x) + '">' + ic('clock', 2) + '<span>' + esc(x) + '</span></button>'; }).join('') + '</div></div>';
+    h += '<div class="sxsec"><div class="lab">Business types</div><div class="chips wrap">' + C.cats.slice(0, 8).map(function(c){ return sxChip(c[0].toLowerCase(), c[0], c[1]); }).join('') + '</div></div>';
+    h += '<div class="sxsec"><div class="lab">Towns</div><div class="chips wrap">' + C.towns.slice(0, 6).map(function(c){ return sxChip(c[0], c[0], c[1]); }).join('') + '</div></div>';
+    if (isOwner()) h += '<button type="button" class="sxmiss" data-act="sxmiss">' + ic('search', 2) + '<span>Searches that found nothing</span>' + ic('chev', 2) + '</button>';
+    return '<div class="sxdrop">' + h + '</div>';
+  }
+  // while typing: matching business types and towns, then the best names
+  var last = nrm(q).split(' ').pop(), C2 = sxCats(), h2 = '';
+  if (last.length >= 2) {
+    var cm = C2.cats.filter(function(c){ var t = nrm(c[0] + ' ' + catKw(c[0])); return t.split(' ').some(function(w){ return w.indexOf(last) === 0 || (last.length >= 4 && dl(last, w, 1) <= 1); }); }).slice(0, 4);
+    var tm = C2.towns.filter(function(c){ return nrm(c[0]).indexOf(last) === 0; }).slice(0, 2);
+    if (cm.length || tm.length) h2 += '<div class="chips wrap">' + cm.map(function(c){ return sxChip(c[0].toLowerCase(), c[0], c[1]); }).join('') + tm.map(function(c){ return sxChip(c[0], c[0], c[1], 'town'); }).join('') + '</div>';
+  }
+  var top = rqOn() ? rqList().filter(function(b){ var w = (LV.req.words || []).join(' '); return w && nrm(b.name).indexOf(nrm(w).split(' ')[0]) >= 0; }).slice(0, 3) : [];
+  if (top.length) h2 += '<div class="sxnames">' + top.map(function(b){ return '<button type="button" class="sxr" data-act="biz" data-id="' + b.id + '">' + ic('pin', 2) + '<span><b>' + esc(b.name) + '</b><small>' + esc([b.cat, b.town].filter(Boolean).join(' · ')) + '</small></span></button>'; }).join('') + '</div>';
+  return h2 ? '<div class="sxdrop typing">' + h2 + '</div>' : '';
+}
+function goodNow(b){ return b.lead === 'local' && b.phone && !b.dnc && b.pipe !== 'skipped' && b.status !== 'client' && !(b.nextAt && b.nextAt > Date.now()) && politeOk(b.cat); }
+function sxPaint(){ var p = $('sxp'); if (p) p.innerHTML = sxPanel(); }
+ACT.sxgo = function(a){ var q = a.getAttribute('data-q'), i = $('lq'); if (i) i.value = q; sxRemember(q); sxLog(q, 'tap'); rqSet(q); SXF.focus = false; sxPaint(); if (i) i.blur(); };
+ACT.sxforget = function(){ try { localStorage.removeItem('llw_recent_q'); } catch (e) {} var i = $('lq'); if (i) i.focus(); SXF.focus = true; sxPaint(); };
+
+/* ---------- record searches; misses teach the search new words ---------- */
+var SXL = {};
+function sxLog(q, via){
+  q = String(q || '').trim(); if (q.length < 2 || SXL[q.toLowerCase()]) return; SXL[q.toLowerCase()] = 1;
+  var n = rqOn() ? rqList().length : leadFilter(leadSets()[LV.tab]).length;
+  sb.from('search_log').insert({ who: ME.id, q: q.slice(0, 120), n: n, via: via || 'type' }).then(function(){}, function(){});
+}
+ACT.sxmiss = async function(){
+  var r = await sb.from('search_log').select('q,n,at').eq('n', 0).gte('at', new Date(Date.now() - 60 * 864e5).toISOString()).order('at', { ascending: false }).limit(500);
+  if (r.error) return toast('Search history isn\u2019t ready yet', true);
+  var o = {}; (r.data || []).forEach(function(x){ var k = nrm(x.q); if (!k || SX.words[k]) return; o[k] = (o[k] || 0) + 1; });
+  var L = Object.keys(o).sort(function(a, b){ return o[b] - o[a]; }).slice(0, 40), C = sxCats().cats;
+  openSheet('<div class="eyebrow">Teach the search</div><h2>Searches that found nothing</h2><p class="faint">Pick the business type each word should find. From then on it finds them for everyone.</p>' +
+    (L.length ? '<div class="sxml">' + L.map(function(k){ return '<div class="ucard sxm" data-w="' + esc(k) + '"><div class="row"><b>\u201c' + esc(k) + '\u201d</b><small>' + o[k] + '\u00d7</small></div>' +
+      '<div class="row"><select class="sel" aria-label="Business type for ' + esc(k) + '"><option value="">Pick a business type\u2026</option>' + C.slice(0, 160).map(function(c){ return '<option>' + esc(c[0]) + '</option>'; }).join('') + '</select>' +
+      '<button class="btn sm flame" type="button" data-act="sxteach">Teach</button><button class="btn sm ghost" type="button" data-act="sxignore">Ignore</button></div></div>'; }).join('') + '</div>'
+      : emptyBox(ILL.done, 'No misses', 'Every search found something. Nice.')), 'sheet');
+};
+async function sxSaveWord(card, cats){
+  var w = card.getAttribute('data-w'), r = await sb.from('search_words').upsert({ word: w, cats: cats, by: ME.id, at: new Date().toISOString() });
+  if (r.error) return toast(niceErr(r.error), true);
+  SX.words[w] = cats; SX.at = 0; card.classList.add('bye'); setTimeout(function(){ card.remove(); }, 300);
+  toast(cats.length ? '\u201c' + w + '\u201d now finds ' + cats[0] : 'Ignored');
+}
+ACT.sxteach = function(a){ var c = a.closest('.sxm'), v = c.querySelector('select').value; if (!v) return toast('Pick a business type first', true); sxSaveWord(c, [v]); };
+ACT.sxignore = function(a){ sxSaveWord(a.closest('.sxm'), []); };
+
+/* ---------- the faint example that types itself, and voice ---------- */
+var SXE = ['nail salons in Mandeville', 'plumbers with no website', 'hot verified', 'restaurants good to call now', 'boutiques in Covington with an email', 'callbacks', 'roofers near me', 'manicure'];
+var SXT = null;
+function sxType(){
+  clearInterval(SXT); var i = $('lq'); if (!i) return;
+  var base = 'Search leads';
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) { i.placeholder = 'Try: ' + SXE[0]; return; }
+  var k = 0, c = 0, dir = 1, wait = 0;
+  SXT = setInterval(function(){
+    var el = $('lq'); if (!el) return clearInterval(SXT);
+    if (document.activeElement === el || el.value) { el.placeholder = base; return; }
+    if (wait > 0) { wait--; return; }
+    var s = SXE[k % SXE.length]; c += dir;
+    if (c > s.length) { dir = -1; wait = 28; c = s.length; }
+    else if (c <= 0) { dir = 1; k++; c = 0; wait = 4; }
+    el.placeholder = 'Try: ' + s.slice(0, c);
+  }, 60);
+}
+var SXV = null;
+function sxVoiceOk(){ return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
+ACT.sxvoice = function(a){
+  if (SXV) { try { SXV.stop(); } catch (e) {} return; }
+  var R = window.SpeechRecognition || window.webkitSpeechRecognition; if (!R) return toast('Voice search isn\u2019t available on this device', true);
+  var r = new R(); r.lang = 'en-US'; r.interimResults = true; r.maxAlternatives = 1; SXV = r;
+  var i = $('lq'), f = $('lSearch'); if (f) f.classList.add('listening'); if (i) { i.value = ''; i.placeholder = 'Listening\u2026'; }
+  r.onresult = function(e){ var t = ''; for (var k = 0; k < e.results.length; k++) t += e.results[k][0].transcript; var el = $('lq'); if (el) el.value = t; rqSet(t); };
+  r.onerror = function(e){ if (e.error === 'not-allowed') toast('Allow the microphone to search by voice', true); };
+  r.onend = function(){ SXV = null; var el = $('lq'), fm = $('lSearch'); if (fm) fm.classList.remove('listening'); if (el) { el.placeholder = 'Search leads'; if (el.value) { sxRemember(el.value); sxLog(el.value, 'voice'); } } SXF.focus = false; sxPaint(); };
+  try { r.start(); } catch (e) { SXV = null; if (f) f.classList.remove('listening'); }
+};
+// wire the bar after the Leads page draws
+var sxAfterLeads = AFTER.leads;
+AFTER.leads = function(){
+  sxAfterLeads && sxAfterLeads();
+  var i = $('lq'); if (!i) return; var lt;
+  i.addEventListener('focus', function(){ SXF.focus = true; sxBuild(); sxPaint(); });
+  i.addEventListener('blur', function(){ setTimeout(function(){ if (document.activeElement !== $('lq')) { SXF.focus = false; sxPaint(); } }, 220); if (i.value.trim()) sxRemember(i.value); });
+  i.addEventListener('input', function(){ clearTimeout(SXF.t); SXF.t = setTimeout(sxPaint, 240); clearTimeout(lt); var v = i.value; lt = setTimeout(function(){ sxLog(v, 'type'); }, 1800); });
+  $('lSearch').addEventListener('submit', function(){ sxRemember(i.value); sxLog(i.value, 'type'); SXF.focus = false; sxPaint(); });
+  sxType();
+};
 ;(function(){
 
 /* ============================== Liftopedia: cinematic episodes ==============================
