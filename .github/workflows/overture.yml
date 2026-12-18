@@ -1,0 +1,31 @@
+name: Monthly Overture refresh
+# Pulls the newest Overture Maps release for the Northshore and publishes it to the data branch.
+# The app checks that branch every morning and loads anything new. No keys or secrets needed.
+on:
+  schedule:
+    - cron: '22 8 20 * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install duckdb
+      - run: python scripts/ov_export.py
+      - name: Publish to the data branch
+        run: |
+          cd out
+          git init -q -b data
+          git config user.name "llw-bot"
+          git config user.email "localliftweb@gmail.com"
+          git add -A
+          git commit -qm "Overture $(cut -d' ' -f1 release.txt)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data
