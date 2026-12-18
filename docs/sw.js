@@ -1,6 +1,6 @@
 // Keeps the app shell available offline; live data always comes from the network.
-var CACHE = 'llw-e23c9117ee';
-var SHELL = ['./', 'index.html', 'app.css?v=e23c9117ee', 'app.js?v=e23c9117ee', 'supabase.js?v=2.120.0', 'manifest.webmanifest', 'icons/icon-192.png'];
+var CACHE = 'llw-26d3797cbf';
+var SHELL = ['./', 'index.html', 'app.css?v=26d3797cbf', 'app.js?v=26d3797cbf', 'supabase.js?v=2.120.0', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', function(e){ e.waitUntil(caches.open(CACHE).then(function(c){ return c.addAll(SHELL); }).then(function(){ return self.skipWaiting(); })); });
 self.addEventListener('activate', function(e){ e.waitUntil(caches.keys().then(function(k){ return Promise.all(k.filter(function(n){ return n !== CACHE; }).map(function(n){ return caches.delete(n); })); }).then(function(){ return self.clients.claim(); })); });
 self.addEventListener('fetch', function(e){

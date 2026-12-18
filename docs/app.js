@@ -5,7 +5,7 @@ var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, a
 var KIND_IN = { photoshoot: 'Photoshoot', sales_call: 'Sales call', site_visit: 'Site visit' }, KIND_OUT = { 'Photoshoot': 'photoshoot', 'Sales call': 'sales_call', 'Site visit': 'site_visit' };
 var CSTATE = { onboarding: 'Onboarding', building: 'Building', active: 'Active', paused: 'Paused', ended: 'Ended' };
 var FOOTER = ['Local Lift Web · (985) 400 7595', '586 Jessica Way, Covington, LA 70435', '', 'P.S. I’m a local web designer reaching out to offer my services. If you don’t want to hear from me again just reply stop and you won’t hear from me again.'];
-var LIGHT = 'reply_tag,reply_at,moment,moment_at,moment_note,call_sheet_at,call_attempts,call_outcome,call_answered_by,call_vm_at,call_next_at,call_next_why,call_dnc,research_requested_at,call_status,call_sheet_by,called_at,called_by,call_note,id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
+var LIGHT = 'ig_handle,ig_followers,ig_posts,ig_last_post,reply_tag,reply_at,moment,moment_at,moment_note,call_sheet_at,call_attempts,call_outcome,call_answered_by,call_vm_at,call_next_at,call_next_why,call_dnc,research_requested_at,call_status,call_sheet_by,called_at,called_by,call_note,id,name,category,town,address,zip,phone,lat,lon,website_status,website,quality,email,email_source,instagram,facebook,owner_name,owner_source,pipeline,outreach_step,last_contact_at,assignee,lead_type,lead_note,website_checked_at,delete_flag,delete_flagged_by,contacted_by';
 
 var D = {
   biz: [], idx: {}, TEAM: [], BOOK: [], CLIENTS: [], FEED: [], ALERTS: [], TIME: [], PAYOUTS: [], REV: [], SERIES: [], CATS: [],
@@ -28,7 +28,7 @@ function mapBiz(r, b){
   if (r.website_evidence) b.ev = r.website_evidence.map(function(e){ return [e.k, e.t, e.d]; });
   b.email = r.email ? { addr: r.email, src: r.email_source || 'Business listing' } : null;
   b.owner = r.owner_name ? { name: r.owner_name, src: r.owner_source || '' } : null;
-  b.ig = r.instagram ? { handle: igHandle(r.instagram), url: r.instagram } : null; b.fb = r.facebook || null;
+  b.ig = r.instagram ? { handle: igHandle(r.instagram), url: /^https?:/.test(r.instagram) ? r.instagram : 'https://instagram.com/' + String(r.instagram).replace(/^@/, '') } : (r.ig_handle ? { handle: '@' + r.ig_handle, url: 'https://instagram.com/' + r.ig_handle } : null); b.igF = r.ig_followers; b.igPosts = r.ig_posts; b.igLast = ts(r.ig_last_post); b.fb = r.facebook || null;
   b.pipe = r.pipeline || 'new';
   b.status = r.pipeline === 'queued' ? 'queued' : r.pipeline === 'outreach' || r.pipeline === 'replied' ? 'outreach' : r.pipeline === 'client' ? 'client' : r.pipeline === 'followup' ? 'followup' : r.pipeline === 'contacted' ? 'contacted' : null;
   b.flag = !!r.delete_flag; b.flagBy = r.delete_flagged_by || null; b.touchedBy = r.contacted_by || null;
@@ -1352,6 +1352,7 @@ VIEWS.home = function(){
   h += '<h1 class="display uh1 hi">' + (hello() + ', ' + first(ME.name)).split(' ').map(function(w, i){ return '<span class="w" style="--i:' + i + '">' + esc(w) + '</span>'; }).join(' ') + '</h1>';
   h += '<div class="sunrise">' + scene(dayPart()) + '</div>';
   if (work && typeof dayCard === 'function') h += dayCard();
+  if (work && typeof ntCard === 'function') h += ntCard();
   var T = [];
   if (can('clock')) T.push(task('clock', ME.clockIn ? 'On the clock' : 'Off the clock', ME.clockIn ? 'Since ' + hm(ME.clockIn) + ' · <span id="clockT">' + dur(ME.clockIn) + '</span>' : 'Clock in when you start work.',
     '<button class="btn sm ' + (ME.clockIn ? 'ghost' : 'flame') + '" data-act="clock" type="button">' + (ME.clockIn ? 'Clock out' : 'Clock in') + '</button>'));
@@ -1546,6 +1547,7 @@ function bizHtml(b){
     tile(!!b.phone && work, '', ic('text', 1.9) + 'Text', 'data-act="texts" data-id="' + b.id + '"') +
     tile(!!b.email && can('outreach'), '', ic('mail', 1.9) + 'Email', 'href="' + esc(b.email ? gmailCompose(b) : '#') + '" target="_blank" rel="noopener" data-act="mailed" data-id="' + b.id + '"') +
     tile(true, '', ic('go', 1.9) + 'Go', 'href="' + esc(dirOf(b)) + '" target="_blank" rel="noopener"') + '</div>';
+  if (work && typeof dmRow === 'function') h += dmRow(b);
   var wt = b.ws === 'none' ? 'No website anywhere' : b.ws === 'has' ? (b.q ? 'Website scores ' + b.q.score + ' of 100' : 'Has a website') : b.ws === 'check' ? 'Website needs a check' : 'Not checked yet';
   var ws2 = b.ws === 'none' ? 'Not on Google, Facebook or Bing.' : b.ws === 'has' && b.site ? '<a href="https://' + esc(b.site) + '" target="_blank" rel="noopener">' + esc(b.site) + '</a>' : b.ws === 'check' ? 'Some checks disagree. Open it before you pitch.' : 'The checker hasn’t reached it yet.';
   h += '<div class="ucard lmap" id="lmap">' + mapCard(b) + '</div>';
@@ -1558,7 +1560,7 @@ function bizHtml(b){
   var kv = [['Phone', b.phone ? '<a href="' + esc(telOf(b)) + '" data-act="call">' + esc(b.phone) + '</a>' : '<span class="faint">None listed</span>'],
     ['Email', b.email ? esc(b.email.addr) : '<span class="faint">Not found</span>'],
     ['Owner', b.owner ? esc(b.owner.name) : '<a href="https://coraweb.sos.la.gov/commercialsearch/commercialsearch.aspx" target="_blank" rel="noopener">Look up</a>'],
-    ['Instagram', b.ig ? '<a href="' + esc(b.ig.url) + '" target="_blank" rel="noopener">' + esc(b.ig.handle) + '</a>' : '<span class="faint">None found</span>'],
+    ['Instagram', b.ig ? '<a href="' + esc(b.ig.url) + '" target="_blank" rel="noopener">' + esc(b.ig.handle) + '</a>' + (b.igF != null ? '<small class="igst">' + fmtN(b.igF) + ' followers · ' + fmtN(b.igPosts || 0) + ' posts' + (b.igLast ? ' · last post ' + esc(shortAgo(b.igLast)) : '') + '</small>' : '') : '<span class="faint">None found</span>'],
     ['Facebook', b.fb ? '<a href="' + esc(b.fb) + '" target="_blank" rel="noopener">Page</a>' : '<span class="faint">None found</span>'],
     ['Reviews', '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(b.name + ' ' + b.address) + '" target="_blank" rel="noopener">' + (b.rating ? b.rating + '★ · ' + b.reviews + ' on Google' : 'See on Google') + '</a>']];
   h += '<div class="ucard"><div class="lab">Contact</div><dl class="ukv">' + kv.map(function(r){ return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl></div>';
@@ -1772,6 +1774,7 @@ VIEWS.me = function(){
   if (own && !seesMoney()) biz.push(merow('clients', 'users', 'Clients', onbCount() ? onbCount() + ' onboarding' : ''));
   biz.push(merow('campaign', 'sliders', 'Email campaign', D.camp ? 'running' : ''));
   if (own) biz.push(merow('', 'check', 'Outbox rules', 'auto-send', 'rulesopen'));
+  if (own) biz.push(merow('', 'spark', 'Instagram stats', '', 'igopen'));
   if (ROLE === 'staff' || own) biz.push(merow('', 'cal', 'Google Calendar sync', '', 'calopen'));
   if (realOwner()) biz.push(merow('texts', 'text', 'Text messages', D.TPL.length ? String(D.TPL.length) : ''), merow('', 'photo', 'Photos inside the app', 'optional', 'mapskey'));
   if (ROLE === 'staff') biz.push(merow('leads', 'pin', 'My leads', ''));
@@ -3084,6 +3087,163 @@ function calScript(key){
     '  if (done.length) call_({ done: done });',
     '}'].join('\n');
 }
+/* ============================== New in town, send-it-yourself messages, Instagram stats ============================== */
+Object.assign(MOMENT, { liquor_permit: 'Applying for a liquor permit', pre_opening: 'Opening soon', just_filed: 'Just registered', ig_quiet: 'Instagram gone quiet' });
+function shortAgo(t){ return Date.now() - t > 60 * 864e5 ? new Date(t).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : ago(t); }
+function tcase(s){ return String(s || '').toLowerCase().replace(/(^|[\s\-/&(])([a-z])/g, function(m, a, b){ return a + b.toUpperCase(); }).replace(/\b(Llc|Inc|Dba|Ii|Iii)\b/g, function(m){ return m.toUpperCase(); }); }
+
+/* ---------- public records feed ---------- */
+var NT = { f: 'all', n: 60, busy: {} };
+var SRC = { food: ['Opening soon', 'Health dept opening inspection'], liquor: ['Liquor permit', 'Applied for a liquor permit'], sos: ['Just registered', 'Registered with the state'] };
+async function loadSignals(){
+  if (NT.loading) return; NT.loading = true;
+  var since = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
+  var r = await sb.from('signals').select('id,source,name,dba,kind,detail,street,city,zip,owners,event_on,domain_free,status,business_id').eq('status', 'new').gte('event_on', since).order('event_on', { ascending: false }).limit(600);
+  NT.loading = false;
+  if (r.error) { D.SIG = []; return; }
+  D.SIG = (r.data || []).map(function(s){ s.at = Date.parse(s.event_on + 'T12:00:00'); return s; });
+  if (view === 'home' || view === 'newtown') rerender();
+}
+function ntCard(){
+  if (!D.SIG) { loadSignals(); return ''; }
+  var wk = D.SIG.filter(function(s){ return s.at > Date.now() - 8 * 864e5; }), hot = D.SIG.filter(function(s){ return s.source !== 'sos'; });
+  if (!D.SIG.length) return '';
+  var bits = [hot.length ? hot.length + ' opening soon or getting a liquor permit' : '', wk.length ? wk.length + ' new this week' : fmtN(D.SIG.length) + ' new businesses'].filter(Boolean);
+  return '<button type="button" class="ntcard" data-go="newtown"><span class="dcic nt">' + ic('pin', 2.2) + '</span><span class="t"><b>New in town</b><small>' + esc(bits.join(' · ')) + '</small></span>' + ic('chev', 2) + '</button>';
+}
+TABOF.newtown = 'home';
+function sigRow(s, i){
+  var name = tcase(s.dba || s.name).replace(/,?\s+(LLC|L\.L\.C\.?|Inc\.?|Corp\.?)$/i, ''), own = (s.owners || [])[0], legal = s.dba ? tcase(s.name) : '';
+  var tag = s.source === 'food' ? '<span class="tag fl">Opening soon</span>' : s.source === 'liquor' ? '<span class="tag fl">Liquor permit</span>' : '<span class="tag">Just registered</span>';
+  return '<div class="ntrow" style="--i:' + Math.min(i, 12) + '" id="sg' + s.id + '"><div class="t"><b>' + esc(name) + '</b>' +
+    '<small>' + esc([s.source === 'sos' ? s.kind : (s.kind || ''), s.street ? tcase(s.street) : '', s.city].filter(Boolean).join(' · ')) + '</small>' +
+    '<div class="ntmeta">' + tag + (s.domain_free ? '<span class="tag ok">' + esc(name.replace(/[^A-Za-z0-9]/g, '').toLowerCase()) + '.com is free</span>' : '') +
+    '<span class="faint">' + esc(shortAgo(s.at)) + '</span></div>' +
+    (own ? '<small class="ntown">Owner: ' + esc(tcase(own)) + (legal && legal !== name ? ' · ' + esc(legal) : '') + '</small>' : (legal && legal !== name ? '<small class="ntown">' + esc(legal) + '</small>' : '')) + '</div>' +
+    '<div class="ntbtn"><button class="btn sm flame" type="button" data-act="sigadd" data-id="' + s.id + '" data-r="1">Add + research</button>' +
+    '<button class="btn sm ghost" type="button" data-act="sigadd" data-id="' + s.id + '">Add</button>' +
+    '<button class="btn sm ghost" type="button" data-act="sigskip" data-id="' + s.id + '" aria-label="Skip">Skip</button></div></div>';
+}
+VIEWS.newtown = function(){
+  if (!D.SIG) { loadSignals(); return '<button class="backlink" type="button" data-go="home">' + ic('back', 2.2) + 'Today</button><h1 class="display uh1">New in town</h1><p class="faint">Loading public records…</p>'; }
+  var f = NT.f, list = D.SIG.filter(function(s){ return f === 'all' ? true : f === 'com' ? s.domain_free : s.source === f; });
+  var cnt = function(k){ return D.SIG.filter(function(s){ return k === 'com' ? s.domain_free : s.source === k; }).length; };
+  var h = '<button class="backlink" type="button" data-go="home">' + ic('back', 2.2) + 'Today</button><div class="uhead"><h1 class="display uh1">New in town</h1></div>' +
+    '<p class="faint" style="margin:-6px 0 14px">New Northshore businesses from public records: state filings, liquor permit notices and health dept opening inspections. Add the ones worth a call.</p>' +
+    '<div class="chips ntchips">' + [['all', 'All', D.SIG.length], ['food', 'Opening soon', cnt('food')], ['liquor', 'Liquor permits', cnt('liquor')], ['sos', 'Just registered', cnt('sos')], ['com', '.com free', cnt('com')]].map(function(c){
+      return '<button type="button" class="chip' + (f === c[0] ? ' on' : '') + '" data-act="ntf" data-v="' + c[0] + '">' + c[1] + ' <em>' + fmtN(c[2]) + '</em></button>'; }).join('') + '</div>';
+  if (!list.length) return h + '<div class="ucard"><p class="faint">Nothing here right now. New records come in every morning.</p></div>';
+  h += '<div class="ntlist">' + list.slice(0, NT.n).map(sigRow).join('') + '</div>';
+  if (list.length > NT.n) h += '<button class="btn ghost block" type="button" data-act="ntmore" style="margin-top:12px">Show more (' + fmtN(list.length - NT.n) + ')</button>';
+  return h;
+};
+ACT.ntf = function(a){ NT.f = a.getAttribute('data-v'); NT.n = 60; rerender(); };
+ACT.ntmore = function(){ NT.n += 60; rerender(); };
+function sigGone(id, msg){
+  D.SIG = D.SIG.filter(function(s){ return String(s.id) !== String(id); });
+  var el = $('sg' + id); if (el) { el.classList.add('gone'); setTimeout(function(){ if (view === 'newtown') rerender(); }, 260); }
+  if (msg) toast(msg);
+}
+ACT.sigadd = async function(a){
+  var id = +a.getAttribute('data-id'), res = a.getAttribute('data-r') === '1';
+  if (NT.busy[id]) return; NT.busy[id] = 1; a.disabled = true;
+  var r = await sb.rpc('signal_add', { s: id, research: res });
+  NT.busy[id] = 0;
+  if (r.error) { a.disabled = false; return toast(niceErr(r.error), true); }
+  sigGone(id, res ? 'Added. Research runs tomorrow morning.' : 'Added to your leads');
+  try { await loadBiz(); } catch (e) {}
+};
+ACT.sigskip = async function(a){
+  var id = +a.getAttribute('data-id'); a.disabled = true;
+  var r = await sb.rpc('signal_ignore', { s: id });
+  if (r.error) { a.disabled = false; return toast(niceErr(r.error), true); }
+  sigGone(id);
+};
+
+/* ---------- send it yourself: Instagram, Facebook, contact form ---------- */
+var DMV = [
+  function(x){ return 'Hey ' + x.hi + '! I came across ' + x.biz + ' and wanted to reach out. I\u2019m ' + x.me + ' with Local Lift Web here on the Northshore. We help local spots get more customers with websites, photos and Instagram. Would you be up for a quick chat this week?'; },
+  function(x){ return 'Hi ' + x.hi + ', quick question. Who handles the website and online stuff for ' + x.biz + '? I\u2019m local in ' + x.town + ' and I help businesses like yours get found on Google.'; },
+  function(x){ return 'Hey ' + x.hi + ', love what you\u2019ve got going at ' + x.biz + '. I\u2019m ' + x.me + ', I do websites, photos and Instagram for businesses around ' + x.town + '. Any interest in seeing a couple ideas for you?'; }];
+var DM = { b: null, ch: 'ig', v: 0, text: '' };
+function dmFacts(b){
+  var o = b.owner && b.owner.name ? String(b.owner.name).split(/\s+/)[0] : '';
+  return { hi: o || 'there', biz: b.name, town: b.town || 'the Northshore', me: first((P(ME.id) || {}).name || 'Robert') };
+}
+function dmDraft(b, v){
+  var x = dmFacts(b), t = DMV[v % DMV.length](x);
+  if (b.moment && /just_opened|pre_opening|liquor_permit|just_filed/.test(b.moment) && b.momentAt > Date.now() - 60 * 864e5) t = 'Congrats on ' + x.biz + '! ' + t.replace(/^(Hey|Hi) [^!,]+[!,]\s*/, '');
+  if (b.moment === 'ig_quiet') t = t.replace(/\?$/, '? I noticed your Instagram has been quiet lately and I can help keep it going too.');
+  if (DM.ch === 'form') t += ' You can reach me at ' + (ME.phone || '(985) 400-7595') + '.';
+  return t.replace(/\s[\u2013\u2014-]\s/g, ', ');
+}
+function fbLink(u){ var m = String(u || '').match(/facebook\.com\/([A-Za-z0-9.]{3,})/i); return m && !/^(pages|profile\.php|people|groups)$/i.test(m[1]) ? 'https://m.me/' + m[1] : u; }
+function formLink(b){ return b.site ? 'https://' + String(b.site).replace(/^https?:\/\//, '').replace(/\/.*$/, '') + '/contact' : ''; }
+function dmRow(b){
+  var c = [];
+  if (b.ig) c.push('<button type="button" class="dmb" data-act="dmopen" data-ch="ig" data-id="' + b.id + '">' + ic('spark', 1.9) + 'Instagram</button>');
+  if (b.fb) c.push('<button type="button" class="dmb" data-act="dmopen" data-ch="fb" data-id="' + b.id + '">' + ic('text', 1.9) + 'Facebook</button>');
+  if (b.site && b.ws === 'has') c.push('<button type="button" class="dmb" data-act="dmopen" data-ch="form" data-id="' + b.id + '">' + ic('mail', 1.9) + 'Contact form</button>');
+  if (!c.length) return '';
+  return '<div class="dmrow"><span class="lab">Message them yourself</span><div class="dmbs">' + c.join('') + '</div></div>';
+}
+ACT.dmopen = function(a){
+  var b = B(a.getAttribute('data-id')); DM = { b: b, ch: a.getAttribute('data-ch'), v: Math.floor(Math.random() * DMV.length), text: '' };
+  DM.text = dmDraft(b, DM.v); dmSheet();
+};
+function dmSheet(){
+  var b = DM.b, where = DM.ch === 'ig' ? 'Instagram' : DM.ch === 'fb' ? 'Facebook Messenger' : 'their website';
+  openSheet('<div class="eyebrow">' + esc(b.name) + '</div><h2>Message on ' + esc(DM.ch === 'form' ? 'their contact form' : where) + '</h2>' +
+    '<p class="faint">Edit it if you want. Copy & open puts it on your clipboard and opens ' + esc(where) + '. Paste it and send it yourself.</p>' +
+    '<textarea class="txt dmtxt" id="dmText" rows="6">' + esc(DM.text) + '</textarea>' +
+    '<div class="dmtools"><button class="btn sm ghost" type="button" data-act="dmnext">Try another</button><small class="faint">Version ' + 'ABC'[DM.v % 3] + '</small></div>' +
+    '<button class="btn flame block" type="button" data-act="dmgo">' + ic('copy', 2) + 'Copy & open</button>' +
+    '<div id="dmAfter"></div>', 'sheet');
+}
+ACT.dmnext = function(){ var t = $('dmText'); DM.v = (DM.v + 1) % DMV.length; DM.text = dmDraft(DM.b, DM.v); if (t) t.value = DM.text; var s = document.querySelector('.dmtools small'); if (s) s.textContent = 'Version ' + 'ABC'[DM.v]; };
+ACT.dmgo = async function(){
+  var b = DM.b, t = $('dmText'), msg = t ? t.value.trim() : DM.text;
+  try { await navigator.clipboard.writeText(msg); } catch (e) { if (t) { t.select(); try { document.execCommand('copy'); } catch (x) {} } }
+  var url = DM.ch === 'ig' ? b.ig.url : DM.ch === 'fb' ? fbLink(b.fb) : formLink(b);
+  if (url) window.open(url, '_blank', 'noopener');
+  var af = $('dmAfter'); if (af) af.innerHTML = '<div class="dmask"><b>Did you send it?</b><div class="tbtns"><button class="btn sm flame" type="button" data-act="dmsent">Yes, sent</button><button class="btn sm ghost" type="button" data-act="close">Not yet</button></div></div>';
+};
+ACT.dmsent = async function(a){
+  var b = DM.b, ch = DM.ch === 'ig' ? 'Instagram' : DM.ch === 'fb' ? 'Facebook' : 'their contact form'; a.disabled = true;
+  pushFeed({ kind: 'dm', biz: b.id, text: 'messaged them on ' + ch, meta: { channel: DM.ch, variant: 'ABC'[DM.v % 3] } });
+  var ok = await saveBiz(b, { pipeline: b.status === 'client' ? undefined : 'followup', last_contact_at: new Date().toISOString() });
+  closeSheet('sheet'); toast(ok ? 'Logged. It\u2019s in your follow-ups.' : 'Logged');
+  var bs = $('bizSheet'); if (bs && bs.classList.contains('on')) openSheet(bizHtml(b), 'bizSheet');
+};
+
+/* ---------- Instagram stats: connect the owner's own Meta app ---------- */
+ACT.igopen = async function(){
+  var r = await sb.from('signal_runs').select('result,at').eq('job', 'ig').eq('key', 'status').maybeSingle(), st = (r.data && r.data.result) || {};
+  var on = st.state === 'ok', err = st.state === 'error';
+  var have = D.biz.filter(function(b){ return b.igF != null; }).length;
+  openSheet('<div class="eyebrow">Instagram stats</div><h2>' + (on ? 'Connected as @' + esc(st.username || '') : 'See every lead\u2019s Instagram') + '</h2>' +
+    (on ? '<p class="faint">Checks about 80 leads a day. ' + fmtN(have) + ' leads have stats so far. Quiet accounts get flagged as a timely opener.</p>' :
+      err ? '<p class="flame-t">' + esc(st.why || 'Something went wrong.') + '</p>' : st.state === 'checking' ? '<p class="faint">Checking your token now. Open this again in a minute.</p>' :
+      '<p class="faint">Instagram\u2019s official API shows any business account\u2019s followers, post count and when they last posted. It\u2019s free, using a small app in your own Meta developer account.</p>') +
+    '<ol class="calsteps">' +
+    '<li>Make sure @localliftweb is a professional account linked to your Facebook Page.</li>' +
+    '<li>On a computer, open <b>developers.facebook.com</b>, tap <b>My Apps</b>, then <b>Create app</b>. Pick the Business type and add the <b>Instagram</b> product (API setup with Facebook login).</li>' +
+    '<li>Open <b>Tools \u2192 Graph API Explorer</b>, pick your app, then <b>Get User Access Token</b> with <b>instagram_basic</b>, <b>pages_show_list</b> and <b>business_management</b>. Facebook asks you to approve. Approve it yourself.</li>' +
+    '<li>Tap the <b>i</b> next to the token, open it in the Access Token Tool and press <b>Extend Access Token</b>. Copy the long one.</li>' +
+    '<li>Paste it below. The app finds your Instagram account by itself.</li></ol>' +
+    '<input class="txt" id="igTok" type="password" autocomplete="off" placeholder="Paste the long token here">' +
+    '<button class="btn flame block" type="button" data-act="igsave" style="margin-top:10px">' + (on ? 'Replace token' : 'Connect') + '</button>' +
+    (on || err ? '<button class="btn ghost block" type="button" data-act="igoff" style="margin-top:8px">Disconnect</button>' : '') +
+    '<p class="faint small" style="margin-top:10px">The token stays on the server and is only used to read public business stats. You can remove it any time in your Meta account.</p>', 'sheet');
+};
+ACT.igsave = async function(a){
+  var t = $('igTok'), v = t ? t.value.trim() : ''; if (!v) return toast('Paste the token first', true);
+  a.disabled = true; var r = await sb.rpc('ig_connect', { token: v }); a.disabled = false;
+  if (t) t.value = '';
+  if (r.error) return toast(niceErr(r.error), true);
+  closeSheet('sheet'); toast('Saved. Checking it now.');
+};
+ACT.igoff = async function(){ var r = await sb.rpc('ig_disconnect'); if (r.error) return toast(niceErr(r.error), true); closeSheet('sheet'); toast('Instagram disconnected'); };
 /* ============================== kw: specific keywords for every business type ==============================
    One line per business type: Type|words and phrases people search for it, comma separated.
    A phrase only finds the types that list it, so "car wash" finds car washes and never repair shops.
